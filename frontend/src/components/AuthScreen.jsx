@@ -83,9 +83,9 @@ export default function AuthScreen({ apiBase, lang, setLang, onAuthenticated }) 
   };
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] flex flex-col justify-between px-4 py-6 sm:py-10">
+    <div className="min-h-screen bg-[#fafaf9] flex flex-col justify-between px-4 py-5 sm:py-10 overflow-x-hidden">
       {/* Top Language Bar */}
-      <div className="max-w-md w-full mx-auto flex items-center justify-between">
+      <div className="max-w-md w-full mx-auto flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex items-center space-x-2.5">
           <div className="w-9 h-9 rounded-xl bg-[#14532d] flex items-center justify-center text-white shadow-sm">
             <Wheat className="w-5 h-5 text-emerald-300" />
@@ -121,7 +121,7 @@ export default function AuthScreen({ apiBase, lang, setLang, onAuthenticated }) 
       </div>
 
       {/* Main Passbook Sign-In Card */}
-      <div className="max-w-md w-full mx-auto my-8 bg-white rounded-3xl p-6 sm:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-stone-200/90 relative overflow-hidden">
+      <div className="max-w-md w-full mx-auto my-6 sm:my-8 bg-white rounded-3xl p-5 sm:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-stone-200/90 relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#14532d] via-emerald-600 to-[#14532d]" />
 
         <div className="mt-1">

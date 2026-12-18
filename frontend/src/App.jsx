@@ -529,20 +529,20 @@ export default function App() {
     ?.replace(' (Sell Today)', '');
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-stone-800 flex flex-col font-sans selection:bg-emerald-100 selection:text-emerald-900">
+    <div className="min-h-screen bg-[#fafaf9] text-stone-800 flex flex-col font-sans selection:bg-emerald-100 selection:text-emerald-900 overflow-x-hidden">
 
       {/* 1. TOP NAVIGATION BAR */}
       <nav className="bg-white border-b border-stone-200/80 sticky top-0 z-40 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex items-center justify-between gap-2">
 
           {/* Left Brand Emblem */}
-          <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-xl bg-[#14532d] flex items-center justify-center text-white shadow-sm border border-emerald-800/40">
+          <div className="flex items-center space-x-2.5 sm:space-x-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#14532d] flex items-center justify-center text-white shadow-sm border border-emerald-800/40 flex-shrink-0">
               <Wheat className="w-5 h-5 text-emerald-300" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center space-x-2">
-                <span className="text-lg sm:text-xl font-black tracking-tight text-stone-900">{t.brandName}</span>
+                <span className="text-base sm:text-xl font-black tracking-tight text-stone-900 truncate">{t.brandName}</span>
                 <span className="bg-emerald-50 text-[#14532d] text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200 hidden sm:inline">
                   {t.brandBadge}
                 </span>
@@ -551,8 +551,8 @@ export default function App() {
             </div>
           </div>
 
-          {/* Center Language Selector Pill */}
-          <div className="flex items-center bg-stone-100/90 p-1 rounded-xl border border-stone-200/80">
+          {/* Center Language Selector Pill (Desktop / Tablet) */}
+          <div className="hidden sm:flex items-center bg-stone-100/90 p-1 rounded-xl border border-stone-200/80">
             {[
               { id: 'bn', label: 'বাংলা' },
               { id: 'hi', label: 'हिंदी' },
@@ -561,7 +561,7 @@ export default function App() {
               <button
                 key={item.id}
                 onClick={() => handleLanguageChange(item.id)}
-                className={`px-2.5 sm:px-3 py-1 text-xs font-bold rounded-lg transition ${
+                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
                   lang === item.id
                     ? 'bg-white text-stone-900 shadow-sm border border-stone-200/60'
                     : 'text-stone-500 hover:text-stone-800'
@@ -573,7 +573,7 @@ export default function App() {
           </div>
 
           {/* Right Controls: Farmer Pill, Orders, Presets, Tech Specs, Sign Out */}
-          <div className="flex items-center space-x-1.5 sm:space-x-2">
+          <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
             {/* Farmer Account Pill */}
             <div className="hidden xl:flex items-center space-x-1.5 bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs">
               <User className="w-3.5 h-3.5 text-[#14532d]" />
@@ -608,7 +608,7 @@ export default function App() {
               </button>
 
               {presetsDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
+                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-72 max-w-xs bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
                   <div className="px-3 py-1.5 text-[10px] font-bold text-stone-400 uppercase tracking-wider">
                     {t.quickLoadHeader}
                   </div>
@@ -668,6 +668,33 @@ export default function App() {
           </div>
 
         </div>
+
+        {/* Mobile Row 2: Full-Width Language Switcher + Farmer Strip */}
+        <div className="sm:hidden border-t border-stone-100 px-3 py-2 bg-stone-50/70 flex items-center justify-between gap-2">
+          <div className="flex items-center space-x-1.5 text-[11px] text-stone-600 min-w-0 truncate">
+            <User className="w-3 h-3 text-[#14532d] flex-shrink-0" />
+            <span className="font-bold text-stone-900 truncate">{farmer.name}</span>
+          </div>
+          <div className="grid grid-cols-3 bg-stone-200/70 p-0.5 rounded-lg border border-stone-200 flex-shrink-0">
+            {[
+              { id: 'bn', label: 'বাংলা' },
+              { id: 'hi', label: 'हिंदी' },
+              { id: 'en', label: 'EN' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                onClick={() => handleLanguageChange(item.id)}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition ${
+                  lang === item.id
+                    ? 'bg-white text-stone-900 shadow-xs'
+                    : 'text-stone-600'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </nav>
 
       {/* ERROR BANNER IF ANY */}
@@ -681,10 +708,10 @@ export default function App() {
       )}
 
       {/* MAIN CONTENT AREA */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6">
+      <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 w-full space-y-5 sm:space-y-6">
 
         {/* STEP 1: MY HARVEST DETAILS */}
-        <section className="bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
+        <section className="bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-5 border-b border-stone-100 gap-2">
             <div>
               <div className="flex items-center space-x-2">
@@ -896,13 +923,13 @@ export default function App() {
 
         {/* STEP 2: PRIMARY RECOMMENDATION CARD */}
         {analysis && (
-          <section className="bg-white rounded-3xl p-6 sm:p-7 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-emerald-700/40 relative overflow-hidden">
+          <section className="bg-white rounded-3xl p-4 sm:p-7 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-emerald-700/40 relative overflow-hidden">
             <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#14532d] via-emerald-600 to-[#14532d]"></div>
 
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-6 border-b border-stone-100 gap-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-5 sm:pb-6 border-b border-stone-100 gap-4">
               <div>
-                <div className="flex items-center space-x-2">
-                  <span className="w-6 h-6 rounded-full bg-[#14532d] text-white text-xs font-black flex items-center justify-center">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="w-6 h-6 rounded-full bg-[#14532d] text-white text-xs font-black flex items-center justify-center flex-shrink-0">
                     2
                   </span>
                   <span className="text-xs font-bold text-emerald-800 uppercase tracking-widest">
@@ -913,7 +940,7 @@ export default function App() {
                   </span>
                 </div>
 
-                <h2 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight mt-2">
+                <h2 className="text-xl sm:text-3xl font-black text-stone-900 tracking-tight leading-snug mt-2">
                   {analysis.winner?.strategy_tag === 'REVERSE AUCTION' && t.headlineReverseAuction}
                   {analysis.winner?.strategy_tag === 'WAIT' && `${t.headlineWait} ${winnerPlace}`}
                   {analysis.winner?.strategy_tag === 'SELL NOW' && `${t.headlineSellNow} ${winnerPlace}`}
@@ -928,16 +955,16 @@ export default function App() {
                 </p>
               </div>
 
-              <div className="bg-emerald-50/80 rounded-2xl p-4 sm:px-6 sm:py-4 border border-emerald-200 flex flex-col justify-center items-start lg:items-end">
-                <span className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
+              <div className="w-full lg:w-auto bg-emerald-50/80 rounded-2xl p-4 sm:px-6 sm:py-4 border border-emerald-200 flex flex-col justify-center items-start lg:items-end">
+                <span className="text-[11px] sm:text-xs font-bold text-emerald-900 uppercase tracking-wider">
                   {t.estCashInHand}
                 </span>
                 <div className="text-3xl sm:text-4xl font-black text-[#14532d] tabular-nums tracking-tight mt-0.5">
                   {formatRupee(analysis.winner?.net_realization)}
                 </div>
                 <div className="text-[11px] text-emerald-700 font-semibold mt-0.5 flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  {t.allDeductedNote}
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                  <span>{t.allDeductedNote}</span>
                 </div>
               </div>
             </div>
@@ -1040,11 +1067,11 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center space-x-2 flex-shrink-0">
+              <div className="w-full sm:w-auto flex items-center space-x-2 flex-shrink-0">
                 <button
                   type="button"
                   onClick={handleToggleSpeak}
-                  className={`px-4 py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 shadow-sm ${
+                  className={`w-full sm:w-auto justify-center px-4 py-3 sm:py-2.5 rounded-xl text-xs font-bold transition flex items-center space-x-2 shadow-sm ${
                     isSpeaking
                       ? 'bg-rose-600 hover:bg-rose-700 text-white'
                       : 'bg-[#14532d] hover:bg-[#166534] text-white'
@@ -1072,14 +1099,14 @@ export default function App() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
 
             {/* Left Card: Passbook Cost Breakdown Receipt */}
-            <div className="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
+            <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100">
+                <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 gap-2">
                   <div className="flex items-center space-x-2">
-                    <Receipt className="w-5 h-5 text-[#14532d]" />
+                    <Receipt className="w-5 h-5 text-[#14532d] flex-shrink-0" />
                     <h3 className="text-base font-bold text-stone-900">{t.costReceiptTitle}</h3>
                   </div>
-                  <span className="text-[11px] font-semibold text-stone-400 font-mono">
+                  <span className="text-[11px] font-semibold text-stone-400 font-mono flex-shrink-0">
                     {t.crops[crop] || crop} • {quantity} {t.qtlUnit}
                   </span>
                 </div>
@@ -1089,34 +1116,34 @@ export default function App() {
                 </p>
 
                 <div className="space-y-2.5 text-xs font-medium border-t border-b border-stone-100 py-3">
-                  <div className="flex justify-between items-center">
+                  <div className="flex justify-between items-center gap-3">
                     <span className="text-stone-600">{t.grossHarvestValue} ({quantity} {t.qtlUnit}):</span>
-                    <span className="font-mono tabular-nums text-emerald-700 font-bold text-sm">
+                    <span className="font-mono tabular-nums text-emerald-700 font-bold text-sm shrink-0">
                       +{formatRupee(analysis.winner?.gross_revenue)}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center text-stone-600">
+                  <div className="flex justify-between items-center text-stone-600 gap-3">
                     <span>{t.transportCostLabel} ({analysis.winner?.distance_km} km):</span>
-                    <span className="font-mono tabular-nums text-rose-600 font-semibold">
+                    <span className="font-mono tabular-nums text-rose-600 font-semibold shrink-0">
                       -{formatRupee(analysis.winner?.transport_cost)}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center text-stone-600">
+                  <div className="flex justify-between items-center text-stone-600 gap-3">
                     <span>{t.mandiCommissionLabel}:</span>
-                    <span className="font-mono tabular-nums text-rose-600 font-semibold">
+                    <span className="font-mono tabular-nums text-rose-600 font-semibold shrink-0">
                       -{formatRupee(analysis.winner?.commission_cost)}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center text-stone-600">
+                  <div className="flex justify-between items-center text-stone-600 gap-3">
                     <span>{t.spoilageLossLabel}:</span>
-                    <span className="font-mono tabular-nums text-rose-600 font-semibold">
+                    <span className="font-mono tabular-nums text-rose-600 font-semibold shrink-0">
                       -{formatRupee(analysis.winner?.spoilage_loss)}
                     </span>
                   </div>
                   {(analysis.winner?.holding_cost || 0) > 0 && (
-                    <div className="flex justify-between items-center text-stone-600">
+                    <div className="flex justify-between items-center text-stone-600 gap-3">
                       <span>{t.coldStorageFeeLabel}:</span>
-                      <span className="font-mono tabular-nums text-rose-600 font-semibold">
+                      <span className="font-mono tabular-nums text-rose-600 font-semibold shrink-0">
                         -{formatRupee(analysis.winner?.holding_cost)}
                       </span>
                     </div>
@@ -1172,7 +1199,7 @@ export default function App() {
             </div>
 
             {/* Right Card: 5-Day Mandi Price Outlook Line Chart */}
-            <div className="lg:col-span-6 bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
+            <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between pb-3 mb-2 border-b border-stone-100">
                   <div className="flex items-center space-x-2">
@@ -1241,11 +1268,11 @@ export default function App() {
 
         {/* STEP 4: COMPARE ALL MANDIS & DIRECT BUYER OFFERS */}
         {analysis?.ranked_options && (
-          <section className="bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 space-y-5">
+          <section className="bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-stone-100 gap-3">
               <div>
                 <div className="flex items-center space-x-2">
-                  <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-black flex items-center justify-center">
+                  <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-black flex items-center justify-center flex-shrink-0">
                     3
                   </span>
                   <h3 className="text-base font-bold text-stone-900">{t.compareTitle}</h3>
@@ -1253,7 +1280,7 @@ export default function App() {
                 <p className="text-xs text-stone-500 mt-0.5 ml-8">{t.compareSub}</p>
               </div>
 
-              <div className="flex items-center bg-stone-100 p-1 rounded-xl self-start sm:self-auto border border-stone-200">
+              <div className="w-full sm:w-auto grid grid-cols-3 sm:flex items-center bg-stone-100 p-1 rounded-xl self-start sm:self-auto border border-stone-200">
                 {[
                   { id: 'all', label: `${t.tabAll} (${analysis.ranked_options.length})` },
                   { id: 'mandi', label: t.tabMandis },
@@ -1262,7 +1289,7 @@ export default function App() {
                   <button
                     key={tab.id}
                     onClick={() => setMarketTab(tab.id)}
-                    className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
+                    className={`px-2 sm:px-3 py-1.5 sm:py-1 text-xs font-bold rounded-lg transition text-center ${
                       marketTab === tab.id
                         ? 'bg-white text-stone-900 shadow-xs border border-stone-200/60'
                         : 'text-stone-500 hover:text-stone-800'
@@ -1374,36 +1401,38 @@ export default function App() {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between sm:justify-end space-x-4 sm:space-x-6 pt-2 sm:pt-0 border-t sm:border-t-0 border-stone-100">
-                        <div className="text-left sm:text-right">
-                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.quotedRateLabel}</span>
-                          <span className="text-xs font-mono font-bold text-stone-700 tabular-nums">
-                            {formatRupee(opt.listed_price)}/{t.qtlUnit}
-                          </span>
-                        </div>
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-2.5 sm:gap-4 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-stone-100">
+                        <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center sm:space-x-5">
+                          <div className="text-left sm:text-right">
+                            <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.quotedRateLabel}</span>
+                            <span className="text-xs font-mono font-bold text-stone-700 tabular-nums">
+                              {formatRupee(opt.listed_price)}/{t.qtlUnit}
+                            </span>
+                          </div>
 
-                        <div className="text-left sm:text-right hidden md:block">
-                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.deductionsLabel}</span>
-                          <span className="text-xs font-mono font-semibold text-rose-600 tabular-nums">
-                            -{formatRupee(totalDeductions)}
-                          </span>
-                        </div>
+                          <div className="text-left sm:text-right">
+                            <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.deductionsLabel}</span>
+                            <span className="text-xs font-mono font-semibold text-rose-600 tabular-nums">
+                              -{formatRupee(totalDeductions)}
+                            </span>
+                          </div>
 
-                        <div className="text-right pl-3 sm:border-l sm:border-stone-200">
-                          <span className="text-[10px] text-stone-500 uppercase font-bold block">{t.cashInHandLabel}</span>
-                          <span className="text-base sm:text-lg font-black text-[#14532d] font-mono tabular-nums">
-                            {formatRupee(opt.net_realization)}
-                          </span>
+                          <div className="text-right sm:pl-3 sm:border-l sm:border-stone-200">
+                            <span className="text-[10px] text-stone-500 uppercase font-bold block">{t.cashInHandLabel}</span>
+                            <span className="text-sm sm:text-lg font-black text-[#14532d] font-mono tabular-nums">
+                              {formatRupee(opt.net_realization)}
+                            </span>
+                          </div>
                         </div>
 
                         {opt.type === 'REVERSE_AUCTION' && opt.bid_id && (
-                          <div className="flex items-center space-x-1.5 pl-2">
+                          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:space-x-1.5 sm:pl-2">
                             <button
                               type="button"
                               onClick={() => handleAcceptDeal(opt)}
-                              className="bg-[#14532d] hover:bg-[#166534] text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition shadow-xs flex items-center space-x-1 whitespace-nowrap"
+                              className="bg-[#14532d] hover:bg-[#166534] text-white text-xs sm:text-[11px] font-bold px-2.5 py-2 sm:py-1.5 rounded-lg transition shadow-xs flex items-center justify-center space-x-1 whitespace-nowrap"
                             >
-                              <Check className="w-3 h-3" />
+                              <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>{t.acceptDealBtn}</span>
                             </button>
                             <button
@@ -1416,9 +1445,9 @@ export default function App() {
                                   setNegotiatePrice(String(Math.round(opt.listed_price * 1.03)));
                                 }
                               }}
-                              className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition flex items-center space-x-1 whitespace-nowrap"
+                              className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs sm:text-[11px] font-bold px-2.5 py-2 sm:py-1.5 rounded-lg transition flex items-center justify-center space-x-1 whitespace-nowrap"
                             >
-                              <Handshake className="w-3 h-3" />
+                              <Handshake className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                               <span>{t.negotiateBtn}</span>
                             </button>
                           </div>
@@ -1427,7 +1456,7 @@ export default function App() {
                     </div>
 
                     {opt.type === 'REVERSE_AUCTION' && negotiatingBidId === opt.bid_id && (
-                      <div className="mt-3 pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50/90 p-3 rounded-xl">
+                      <div className="mt-3 pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-stone-50/90 p-3 rounded-xl">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                           <span className="font-bold text-stone-700">{t.proposeHigherRate}</span>
                           {[2, 4, 6].map((pct) => {
@@ -1437,19 +1466,19 @@ export default function App() {
                                 key={pct}
                                 type="button"
                                 onClick={() => setNegotiatePrice(String(suggested))}
-                                className="px-2 py-0.5 rounded-md bg-white border border-stone-300 hover:border-[#14532d] font-mono font-semibold text-stone-700"
+                                className="px-2 py-1 rounded-md bg-white border border-stone-300 hover:border-[#14532d] font-mono font-semibold text-stone-700"
                               >
                                 +{pct}% ({formatRupee(suggested)})
                               </button>
                             );
                           })}
                         </div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                           <input
                             type="number"
                             value={negotiatePrice}
                             onChange={(e) => setNegotiatePrice(e.target.value)}
-                            className="w-28 bg-white border border-stone-300 rounded-lg px-2.5 py-1 text-xs font-mono font-bold text-[#14532d] focus:outline-none focus:ring-2 focus:ring-[#14532d]"
+                            className="flex-1 sm:w-28 bg-white border border-stone-300 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-[#14532d] focus:outline-none focus:ring-2 focus:ring-[#14532d]"
                             placeholder="₹/qtl"
                           />
                           <button
@@ -1463,7 +1492,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setNegotiatingBidId(null)}
-                            className="text-xs font-semibold text-stone-500 hover:text-stone-800 px-2 py-1"
+                            className="text-xs font-semibold text-stone-500 hover:text-stone-800 px-2 py-1.5"
                           >
                             {t.cancelBtn}
                           </button>
@@ -1521,11 +1550,11 @@ export default function App() {
                     />
                   </div>
 
-                  <div className="sm:col-span-4 flex items-end space-x-2">
+                  <div className="sm:col-span-4 flex flex-col sm:flex-row sm:items-end gap-2">
                     <button
                       type="submit"
                       disabled={submittingBid}
-                      className="flex-1 bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2 px-3 rounded-xl transition shadow-sm flex items-center justify-center space-x-2 disabled:opacity-50 text-xs"
+                      className="w-full sm:flex-1 bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 sm:py-2 px-3 rounded-xl transition shadow-sm flex items-center justify-center space-x-2 disabled:opacity-50 text-xs"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-300" />
                       <span>{submittingBid ? t.submittingBtn : t.placeOfferBtn}</span>
@@ -1535,7 +1564,7 @@ export default function App() {
                         type="button"
                         onClick={handleDeleteLatestBid}
                         disabled={submittingBid}
-                        className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold py-2 px-3 rounded-xl transition shadow-xs flex items-center justify-center space-x-1.5 text-xs whitespace-nowrap"
+                        className="w-full sm:w-auto bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold py-2.5 sm:py-2 px-3 rounded-xl transition shadow-xs flex items-center justify-center space-x-1.5 text-xs whitespace-nowrap"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-rose-600" />
                         <span>{t.deleteLatestBtn}</span>
@@ -1552,10 +1581,10 @@ export default function App() {
       </main>
 
       {/* FOOTER */}
-      <footer className="mt-auto border-t border-stone-200/80 bg-white py-6">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-3">
-          <div className="flex items-center space-x-2">
-            <Wheat className="w-4 h-4 text-[#14532d]" />
+      <footer className="mt-auto border-t border-stone-200/80 bg-white py-5 sm:py-6">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-3 text-center sm:text-left">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
+            <Wheat className="w-4 h-4 text-[#14532d] flex-shrink-0" />
             <span className="font-bold text-stone-800">{t.brandName} AI</span>
             <span>— {t.footerTagline}</span>
           </div>
@@ -1573,7 +1602,7 @@ export default function App() {
       {/* DEAL CONFIRMATION RECEIPT MODAL */}
       {acceptedDeal && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-200 space-y-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-emerald-200 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center space-x-2.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#14532d] flex items-center justify-center">

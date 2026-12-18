@@ -167,17 +167,17 @@ export default function RouteMap({ analysis, crop, quantity, quality, lang = 'bn
   if (!analysis?.farmer_coords) return null;
 
   return (
-    <section className="bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
+    <section className="bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 mb-4 border-b border-stone-100 gap-2">
         <div>
           <div className="flex items-center space-x-2">
-            <Navigation className="w-5 h-5 text-[#14532d]" />
+            <Navigation className="w-5 h-5 text-[#14532d] flex-shrink-0" />
             <h3 className="text-base font-bold text-stone-900">{t.mapTitle}</h3>
           </div>
           <p className="text-xs text-stone-500 mt-0.5">{t.mapSub}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-stone-600">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[11px] font-semibold text-stone-600">
           <span className="flex items-center gap-1.5">
             <span className="w-3 h-1 rounded bg-emerald-600 inline-block"></span>
             {t.mapLegendWin}
@@ -194,7 +194,7 @@ export default function RouteMap({ analysis, crop, quantity, quality, lang = 'bn
       </div>
 
       <div className="relative z-0 isolate rounded-2xl overflow-hidden border border-stone-200">
-        <div ref={mapContainerRef} className="w-full h-72 sm:h-80 bg-stone-100" />
+        <div ref={mapContainerRef} className="w-full h-60 sm:h-80 bg-stone-100" />
       </div>
     </section>
   );
