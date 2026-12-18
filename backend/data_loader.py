@@ -120,7 +120,7 @@ INITIAL_BUYER_BIDS = [
 
 def normalize_commodity_name(raw_text: str, filename: str = "") -> str:
     """Normalize Agmarknet commodity headers (e.g. 'Paddy(Common)') and filenames to canonical crop names."""
-    match = re.search(r"commodity\s*:\s*([a-zA-Z]+(?:\([^)]*\))?)", raw_text or "", re.IGNORECASE)
+    match = re.search(r"commodity\s*:\s*([^,\r\n]+)", raw_text or "", re.IGNORECASE)
     token = match.group(1).lower() if match else (filename or "").lower()
     if "tomato" in token:
         return "Tomato"

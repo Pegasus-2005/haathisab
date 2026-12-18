@@ -29,8 +29,6 @@ import {
   Layers,
   Check,
   Trash2,
-  Mic,
-  MicOff,
   Award,
   Handshake
 } from 'lucide-react';
@@ -68,11 +66,6 @@ export default function App() {
   const [location, setLocation] = useState('Singur Farm Cluster (Hooghly)');
   const [storage, setStorage] = useState('Open / Shed Storage');
   const [cashUrgency, setCashUrgency] = useState('Today / Urgent');
-
-  // Voice Input State
-  const [voiceListening, setVoiceListening] = useState(false);
-  const [voiceFeedback, setVoiceFeedback] = useState(null);
-  const recognitionRef = useRef(null);
 
   // Active Advisory Result
   const [analysis, setAnalysis] = useState(null);
@@ -187,135 +180,6 @@ export default function App() {
     setQuality(presetQuality);
     setPresetsDropdownOpen(false);
     runAnalysis(presetCrop, presetQty, presetLoc, presetStorage, presetUrgency, presetQuality);
-  };
-
-  // Parse spoken regional/English harvest phrase
-  const parseVoiceHarvestInput = (rawTranscript) => {
-    const normalized = rawTranscript
-      .replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966))
-      .replace(/[০-৯]/g, (d) => String(d.charCodeAt(0) - 0x09e6))
-      .toLowerCase();
-
-    let nextCrop = crop;
-    let nextQty = quantity;
-    let nextLoc = location;
-    let nextStorage = storage;
-    let nextUrgency = cashUrgency;
-    let nextQuality = quality;
-    const updates = [];
-
-    if (/tomato|টমেটো|टमाटर/.test(normalized)) {
-      nextCrop = 'Tomato';
-      updates.push('Tomato');
-    } else if (/potato|আলু|आलू/.test(normalized)) {
-      nextCrop = 'Potato';
-      updates.push('Potato');
-    } else if (/onion|পেঁয়াজ|পিয়াজ|प्याज/.test(normalized)) {
-      nextCrop = 'Onion';
-      updates.push('Onion');
-    } else if (/paddy|rice|ধান|धान|चावल/.test(normalized)) {
-      nextCrop = 'Paddy';
-      updates.push('Paddy');
-    }
-
-    const qtyMatch = normalized.match(/(\d+(?:\.\d+)?)\s*(?:qtl|quintal|quintals|কুইন্টাল|क्विंटल|kg|kilo|কেজি|किलो)?/);
-    if (qtyMatch) {
-      let num = parseFloat(qtyMatch[1]);
-      if (/kg|kilo|কেজি|किलो/.test(qtyMatch[0])) {
-        num = Math.max(5, Math.round(num / 100));
-      }
-      nextQty = Math.min(150, Math.max(5, Math.round(num)));
-      updates.push(`${nextQty} qtl`);
-    }
-
-    if (/cold|ঠান্ডা|হিমঘর|कोल्ड/.test(normalized)) {
-      nextStorage = 'Cold Storage';
-      updates.push('Cold Store');
-    } else if (/open|shed|খোলা|खुला/.test(normalized)) {
-      nextStorage = 'Open / Shed Storage';
-      updates.push('Open Shed');
-    }
-
-    if (/urgent|today|now|আজ|জরুরি|जल्दी/.test(normalized)) {
-      nextUrgency = 'Today / Urgent';
-      updates.push('Urgent');
-    } else if (/no rush|hold|wait|ধীরে|रुको|পরে/.test(normalized)) {
-      nextUrgency = 'No Rush';
-      updates.push('No Rush');
-    } else if (/3|4|three|four|দিন|दिन/.test(normalized)) {
-      nextUrgency = 'Within 3-4 Days';
-      updates.push('3-4 Days');
-    }
-
-    if (/grade a|best|premium|এ গ্রেড|ग्रेड ए/.test(normalized)) {
-      nextQuality = 'Grade A';
-      updates.push('Grade A');
-    } else if (/grade b|low|বি গ্রেড|ग्रेड बी/.test(normalized)) {
-      nextQuality = 'Grade B';
-      updates.push('Grade B');
-    } else if (/faq|standard|সাধারণ|सामान्य/.test(normalized)) {
-      nextQuality = 'FAQ';
-      updates.push('FAQ');
-    }
-
-    if (/singur|সিঙ্গুর|सिंगुर/.test(normalized)) {
-      nextLoc = 'Singur Farm Cluster (Hooghly)';
-      updates.push('Singur');
-    } else if (/baruipur|বারুইপুর|बारुईपुर/.test(normalized)) {
-      nextLoc = 'Baruipur Farm Cluster (South 24 Parganas)';
-      updates.push('Baruipur');
-    } else if (/memari|burdwan|মেমারি|বর্ধমান|मेमारी/.test(normalized)) {
-      nextLoc = 'Memari Farm Cluster (Purba Bardhaman)';
-      updates.push('Memari');
-    }
-
-    setCrop(nextCrop);
-    setQuantity(nextQty);
-    setLocation(nextLoc);
-    setStorage(nextStorage);
-    setCashUrgency(nextUrgency);
-    setQuality(nextQuality);
-    setVoiceFeedback(`Heard: "${rawTranscript}" → Updated ${updates.length ? updates.join(', ') : 'harvest parameters'}`);
-    setTimeout(() => setVoiceFeedback(null), 7000);
-    runAnalysis(nextCrop, nextQty, nextLoc, nextStorage, nextUrgency, nextQuality);
-  };
-
-  const handleVoiceInput = () => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setVoiceFeedback('Voice input requires Chrome or Edge (Web Speech Recognition is unavailable in this browser).');
-      setTimeout(() => setVoiceFeedback(null), 6000);
-      return;
-    }
-
-    if (voiceListening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setVoiceListening(false);
-      return;
-    }
-
-    const recognition = new SpeechRecognition();
-    const langMap = { bn: 'bn-IN', hi: 'hi-IN', en: 'en-IN' };
-    recognition.lang = langMap[lang] || 'en-IN';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onstart = () => setVoiceListening(true);
-    recognition.onend = () => setVoiceListening(false);
-    recognition.onerror = (event) => {
-      setVoiceListening(false);
-      setVoiceFeedback(`Voice input stopped (${event.error || 'mic unavailable'}). Try typing or speaking again.`);
-      setTimeout(() => setVoiceFeedback(null), 5000);
-    };
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript || '';
-      if (transcript.trim()) {
-        parseVoiceHarvestInput(transcript.trim());
-      }
-    };
-
-    recognitionRef.current = recognition;
-    recognition.start();
   };
 
   // TTS Speech Synthesis Handler
@@ -683,45 +547,7 @@ export default function App() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto ml-8 sm:ml-0">
-              <button
-                type="button"
-                onClick={handleVoiceInput}
-                title="Speak crop, quantity, storage, or urgency (e.g. '50 quintal potato cold storage')"
-                className={`inline-flex items-center space-x-1.5 text-xs font-bold px-3 py-1.5 rounded-xl border transition ${
-                  voiceListening
-                    ? 'bg-rose-600 text-white border-rose-600 animate-pulse shadow-sm'
-                    : 'bg-emerald-50 hover:bg-emerald-100 text-[#14532d] border-emerald-200'
-                }`}
-              >
-                {voiceListening ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                <span>{voiceListening ? 'Listening...' : 'Speak Details'}</span>
-              </button>
-              <span className="text-[11px] text-stone-500 font-medium">Dataset Feed:</span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                (analysis?.is_real_csv ?? seedInfo?.all_datasets?.[crop]?.is_real_csv)
-                  ? 'bg-emerald-50 text-[#14532d] border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
-              }`}>
-                {analysis?.data_status || seedInfo?.all_datasets?.[crop]?.data_status || 'Calibrated'}
-              </span>
-              <span className="text-[11px] bg-stone-100 text-stone-700 font-semibold px-2 py-0.5 rounded-md border border-stone-200">
-                {analysis?.data_source || seedInfo?.all_datasets?.[crop]?.source || seedInfo?.dataset_info?.source || 'Agmarknet Calibrated Feed'}
-                {(analysis?.date_range || seedInfo?.all_datasets?.[crop]?.date_range)
-                  ? ` • ${analysis?.date_range || seedInfo?.all_datasets?.[crop]?.date_range}`
-                  : ''}
-              </span>
-            </div>
           </div>
-
-          {voiceFeedback && (
-            <div className="mb-4 bg-emerald-50 border border-emerald-200 text-[#14532d] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between">
-              <span>{voiceFeedback}</span>
-              <button type="button" onClick={() => setVoiceFeedback(null)} className="text-stone-500 hover:text-stone-800 ml-2">
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
 
@@ -1276,7 +1102,7 @@ export default function App() {
 
               <div className="mt-3 pt-3 border-t border-stone-100 text-[11px] text-stone-500 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                 <span>*Real 5-day trajectory projected by PyTorch LSTM & HistGradientBoosting models.</span>
-                <span className="font-semibold text-stone-700">{analysis?.data_source || 'Agmarknet Baseline'}</span>
+                <span className="font-semibold text-stone-700">Agmarknet West Bengal</span>
               </div>
             </div>
 
