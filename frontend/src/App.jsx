@@ -19,7 +19,8 @@ import {
   LogOut,
   User,
   ClipboardList,
-  Loader2
+  Loader2,
+  Share2
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -498,6 +499,22 @@ export default function App() {
     return analysis.ranked_options;
   }, [analysis, marketTab]);
 
+  const buildWhatsAppUrl = (customDeal = null) => {
+    const dealName = customDeal
+      ? customDeal.option_name.replace('Direct Buyer: ', '')
+      : analysis?.winner?.option_name;
+    const netAmt = customDeal ? customDeal.net_realization : analysis?.winner?.net_realization;
+    const rateAmt = customDeal ? customDeal.listed_price : analysis?.winner?.listed_price;
+    const cropLabel = t.crops?.[crop] || crop;
+    const msg =
+      lang === 'bn'
+        ? `কিষাণসাথী AI পরামর্শ: ${quantity} কুইন্টাল ${cropLabel} (${quality}) বিক্রি — ${dealName}। দর: ₹${Math.round(rateAmt || 0)}/কুইন্টাল, হাতে নগদ: ₹${Math.round(netAmt || 0)}।`
+        : lang === 'hi'
+          ? `किसानसाथी AI सलाह: ${quantity} क्विंटल ${cropLabel} (${quality}) — ${dealName}। दर: ₹${Math.round(rateAmt || 0)}/क्विंटल, हाथ में नकद: ₹${Math.round(netAmt || 0)}।`
+          : `KisanSathi AI Advisory: ${quantity} qtl ${cropLabel} (${quality}) via ${dealName}. Rate: ₹${Math.round(rateAmt || 0)}/qtl, Net Cash in Hand: ₹${Math.round(netAmt || 0)}.`;
+    return `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  };
+
   // Total Deductions for Winner (exact cash deductions matching Net Realization)
   const winnerTotalDeductions = useMemo(() => {
     if (!analysis?.winner) return 0;
@@ -969,6 +986,22 @@ export default function App() {
               </div>
             </div>
 
+            {/* 3-CHIP WHY THIS WINS STRIP */}
+            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3 text-xs">
+              <div className="bg-emerald-50/70 border border-emerald-200/80 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-emerald-800">{t.whyWinsExtraCash}</span>
+                <span className="font-mono font-black text-[#14532d] text-xs sm:text-sm">+{formatRupee(Math.max(0, analysis.net_gain_over_raw || 0))}</span>
+              </div>
+              <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-stone-600">{t.whyWinsTransport}</span>
+                <span className="font-mono font-bold text-stone-900 text-xs sm:text-sm">{formatRupee(analysis.winner?.transport_cost)}</span>
+              </div>
+              <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-3 py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-0.5">
+                <span className="text-[10px] sm:text-[11px] font-semibold text-stone-600">{t.whyWinsSpoilage}</span>
+                <span className="font-mono font-bold text-stone-900 text-xs sm:text-sm">{formatRupee(analysis.winner?.spoilage_loss)}</span>
+              </div>
+            </div>
+
             {/* MANDI PRICE TRAP PROOF BOX */}
             <div className="mt-6 bg-[#fafaf9] rounded-2xl p-4 sm:p-5 border border-stone-200/90">
               <div className="flex items-center space-x-2 mb-3">
@@ -1067,7 +1100,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="w-full sm:w-auto flex items-center space-x-2 flex-shrink-0">
+              <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-shrink-0">
                 <button
                   type="button"
                   onClick={handleToggleSpeak}
@@ -1088,6 +1121,15 @@ export default function App() {
                     {loadingAudio ? t.loadingAudio : isSpeaking ? t.pauseAudio : t.listenAdvice}
                   </span>
                 </button>
+                <a
+                  href={buildWhatsAppUrl()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:w-auto justify-center px-3.5 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-[#14532d] border border-emerald-200 transition flex items-center space-x-1.5"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span>{t.shareWhatsApp}</span>
+                </a>
               </div>
             </div>
 
@@ -1655,13 +1697,24 @@ export default function App() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => setAcceptedDeal(null)}
-              className="w-full bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 rounded-xl text-xs transition"
-            >
-              {t.doneReturnBtn}
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <a
+                href={buildWhatsAppUrl(acceptedDeal)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 bg-emerald-50 hover:bg-emerald-100 text-[#14532d] border border-emerald-200 font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center space-x-1.5"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{t.shareWhatsApp}</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setAcceptedDeal(null)}
+                className="flex-1 bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 rounded-xl text-xs transition"
+              >
+                {t.doneReturnBtn}
+              </button>
+            </div>
           </div>
         </div>
       )}

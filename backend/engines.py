@@ -299,6 +299,86 @@ def compute_lambda(urgency: str, storage: str) -> float:
     adj = -0.15 if storage == "Cold Storage" else 0.10
     return round(min(1.0, max(0.1, base + adj)), 2)
 
+
+def _to_indian_comma(num: float) -> str:
+    n = int(round(num))
+    s = str(abs(n))
+    if len(s) <= 3:
+        out = s
+    else:
+        last3 = s[-3:]
+        rest = s[:-3]
+        parts = []
+        while len(rest) > 2:
+            parts.append(rest[-2:])
+            rest = rest[:-2]
+        if rest:
+            parts.append(rest)
+        out = ",".join(reversed(parts)) + "," + last3
+    return ("-" + out) if n < 0 else out
+
+
+def _to_bengali_digits(text: str) -> str:
+    return str(text).translate(str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯"))
+
+
+_PLACE_TRANSLITERATIONS = {
+    "bolpur": {"bn": "বোলপুর বাজার", "hi": "बोलपुर मंडी"},
+    "sheoraphuly": {"bn": "শেওড়াফুলি বাজার", "hi": "शेओड़ाफुली मंडी"},
+    "champadanga": {"bn": "চাঁপাডাঙ্গা বাজার", "hi": "चंपाडांगा मंडी"},
+    "ramkrishanpur": {"bn": "রামকৃষ্ণপুর হাওড়া বাজার", "hi": "रामकृष्णपुर हावड़ा मंडी"},
+    "barasat": {"bn": "বারাসাত বাজার", "hi": "बारासात मंडी"},
+    "baruipur": {"bn": "বারুইপুর বাজার", "hi": "बारुईपुर मंडी"},
+    "koley": {"bn": "শিয়ালদহ কোলে মার্কেট", "hi": "सियालदह कोले मार्केट"},
+    "sealdah": {"bn": "শিয়ালদহ কোলে মার্কেট", "hi": "सियालदह कोले मार्केट"},
+    "burdwan": {"bn": "বর্ধমান বাজার", "hi": "बर्दवान मंडी"},
+    "memari": {"bn": "মেমারি বাজার", "hi": "मेमारी मंडी"},
+    "singur": {"bn": "সিঙ্গুর বাজার", "hi": "सिंगुर मंडी"},
+    "dankuni": {"bn": "ডানকুনি বাজার", "hi": "दानकुनी मंडी"},
+    "jangipur": {"bn": "জঙ্গিপুর বাজার", "hi": "जंगीपुर मंडी"},
+    "jiaganj": {"bn": "জিয়াগঞ্জ বাজার", "hi": "जियागंज मंडी"},
+    "ghatal": {"bn": "ঘাটাল বাজার", "hi": "घाटाल मंडी"},
+    "toofanganj": {"bn": "তুফানগঞ্জ বাজার", "hi": "तूफानगंज मंडी"},
+    "kandi": {"bn": "কান্দি বাজার", "hi": "कांदी मंडी"},
+    "karsiyang": {"bn": "কার্শিয়াং বাজার", "hi": "कर्शियांग मंडी"},
+    "bara bazar": {"bn": "বড়বাজার পোস্তা", "hi": "बड़ाबाजार पोस्ता"},
+    "kalna": {"bn": "কালনা বাজার", "hi": "कालना मंडी"},
+    "katwa": {"bn": "কাটোয়া বাজার", "hi": "कटवा मंडी"},
+    "habra": {"bn": "হাবড়া বাজার", "hi": "हाबड़ा मंडी"},
+    "chakdah": {"bn": "চাকদহ বাজার", "hi": "चाकदह मंडी"},
+    "ranaghat": {"bn": "রানাঘাট বাজার", "hi": "राणाघाट मंडी"},
+    "pandua": {"bn": "পাণ্ডুয়া বাজার", "hi": "पांडुआ मंडी"},
+    "medinipur": {"bn": "মেদিনীপুর বাজার", "hi": "मेदिनीपुर मंडी"},
+    "asansol": {"bn": "আসানসোল বাজার", "hi": "आसनसोल मंडी"},
+    "durgapur": {"bn": "দুর্গাপুর বাজার", "hi": "दुर्गापुर मंडी"},
+    "alipurduar": {"bn": "আলিপুরদুয়ার বাজার", "hi": "अलीपुरद्वार मंडी"},
+    "siliguri": {"bn": "শিলিগুড়ি বাজার", "hi": "सिलीगुड़ी मंडी"},
+    "balurghat": {"bn": "বালুরঘাট বাজার", "hi": "बालुरघाट मंडी"},
+    "balarampur": {"bn": "বলরামপুর বাজার", "hi": "बलरामपुर मंडी"},
+    "freshcart": {"bn": "ফ্রেশকার্ট রিটেল", "hi": "फ्रेशकार्ट रिटेल"},
+    "bengal agro": {"bn": "বেঙ্গল অ্যাগ্রো এক্সপোর্টস", "hi": "बंगाल एग्रो एक्सपोर्ट्स"},
+    "metro cash": {"bn": "মেট্রো ক্যাশ অ্যান্ড ক্যারি", "hi": "मेट्रो कैश एंड कैरी"},
+}
+
+
+def transliterate_place_for_speech(raw_name: str, lang: str) -> str:
+    clean = (
+        (raw_name or "")
+        .replace("Direct Buyer: ", "")
+        .replace(" (Sell Today)", "")
+        .replace(" (Wait 3 Days)", "")
+        .strip()
+    )
+    if lang == "en":
+        return clean.replace("APMC", "Mandi").replace("Ltd", "Limited")
+    lower = clean.lower()
+    for key, mapped in _PLACE_TRANSLITERATIONS.items():
+        if key in lower and lang in mapped:
+            return mapped[lang]
+    # Clean fallback if a new market or custom buyer appears
+    cleaned = clean.replace("APMC", "").replace("Ltd.", "").replace("Ltd", "").replace("(", " ").replace(")", " ")
+    return " ".join(cleaned.split())
+
 QUALITY_ADJUSTMENTS = {
     "Grade A": {"price_mult": 1.06, "spoilage_mult": 0.85, "label": "Grade A (+6% price, -15% spoilage)"},
     "FAQ": {"price_mult": 1.00, "spoilage_mult": 1.00, "label": "FAQ Standard (Baseline)"},
@@ -483,13 +563,30 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     highest_raw = max(options, key=lambda x: x["listed_price"])
     savings_vs_raw = round(winner["net_realization"] - highest_raw["net_realization"], 0)
 
+    w_speech_en = transliterate_place_for_speech(winner["option_name"], "en")
+    trap_speech_en = transliterate_place_for_speech(highest_raw["option_name"], "en")
+    w_speech_hi = transliterate_place_for_speech(winner["option_name"], "hi")
+    trap_speech_hi = transliterate_place_for_speech(highest_raw["option_name"], "hi")
+    w_speech_bn = transliterate_place_for_speech(winner["option_name"], "bn")
+    trap_speech_bn = transliterate_place_for_speech(highest_raw["option_name"], "bn")
+
+    extra_cash = max(0, int(round(savings_vs_raw)))
+    bn_win_cash = _to_bengali_digits(_to_indian_comma(winner["net_realization"]))
+    bn_trap_rate = _to_bengali_digits(_to_indian_comma(highest_raw["listed_price"]))
+    bn_trap_cash = _to_bengali_digits(_to_indian_comma(highest_raw["net_realization"]))
+    bn_trap_trans = _to_bengali_digits(_to_indian_comma(highest_raw["transport_cost"]))
+    bn_trap_comm = _to_bengali_digits(_to_indian_comma(highest_raw["commission_cost"]))
+    bn_trap_spoil = _to_bengali_digits(_to_indian_comma(highest_raw["spoilage_loss"]))
+    bn_extra = _to_bengali_digits(_to_indian_comma(extra_cash))
+    bn_qty = _to_bengali_digits(int(quantity))
+
     explanations = {
         "en": (
             f"Recommended Strategy: {winner['strategy_tag']} via {winner['option_name']}. "
             f"While {highest_raw['option_name']} lists a headline price of ₹{int(highest_raw['listed_price']):,}/qtl, "
             f"hidden transport (₹{int(highest_raw['transport_cost']):,}), commission (₹{int(highest_raw['commission_cost']):,}), "
             f"and spoilage losses (₹{int(highest_raw['spoilage_loss']):,}) reduce actual take-home pay to ₹{int(highest_raw['net_realization']):,}. "
-            f"Our trained ML forecast shows your best option nets ₹{int(winner['net_realization']):,}—putting ₹{max(0, int(savings_vs_raw)):,} more actual cash in your pocket."
+            f"Our trained ML forecast shows your best option nets ₹{int(winner['net_realization']):,}—putting ₹{extra_cash:,} more actual cash in your pocket."
         ),
         "hi": (
             f"सुझाई गई रणनीति: {winner['option_name']} के माध्यम से {winner['strategy_tag']}। "
@@ -498,37 +595,34 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             f"हमारे विश्लेषण के अनुसार आपको ₹{int(winner['net_realization']):,} की वास्तविक शुद्ध कमाई होगी।"
         ),
         "bn": (
-            f"প্রস্তাবিত কৌশল: {winner['option_name']}-এর মাধ্যমে {winner['strategy_tag']}। "
-            f"যদিও {highest_raw['option_name']}-এ প্রতি কুইন্টাল ₹{int(highest_raw['listed_price']):,} দর দেখাচ্ছে, "
-            f"পরিবহন খরচ (₹{int(highest_raw['transport_cost']):,}), কমিশন (₹{int(highest_raw['commission_cost']):,}) এবং পচনের ক্ষতি বাদ দিলে প্রকৃত আয় দাঁড়ায় মাত্র ₹{int(highest_raw['net_realization']):,}। "
-            f"আমাদের বিশ্লেষণ অনুযায়ী আপনার হাতে প্রকৃত নগদ থাকবে ₹{int(winner['net_realization']):,}।"
+            f"সেরা পরামর্শ: {w_speech_bn}-এ বিক্রি করাই সবচেয়ে লাভজনক। "
+            f"যদিও {trap_speech_bn}-এ কুইন্টাল প্রতি ₹{bn_trap_rate} দর দেখাচ্ছে, "
+            f"গাড়ি ভাড়া (₹{bn_trap_trans}), আড়তদারের কমিশন (₹{bn_trap_comm}) আর পচনের ক্ষতি (₹{bn_trap_spoil}) বাদ দিলে হাতে আসবে মাত্র ₹{bn_trap_cash}। "
+            f"অন্যদিকে {w_speech_bn}-এ সব খরচ বাদ দিয়ে আপনার হাতে নগদ থাকবে ₹{bn_win_cash} — অর্থাৎ ₹{bn_extra} বেশি লাভ।"
         )
     }
 
-    w_clean_name = winner["option_name"].replace("Direct Buyer: ", "").replace(" (Sell Today)", "").replace(" (Wait 3 Days)", "")
-    trap_clean_name = highest_raw["option_name"].replace("Direct Buyer: ", "").replace(" (Sell Today)", "").replace(" (Wait 3 Days)", "")
     crop_hi = {"Tomato": "टमाटर", "Potato": "आलू", "Onion": "प्याज", "Paddy": "धान"}.get(crop, crop)
     crop_bn = {"Tomato": "টমেটো", "Potato": "আলু", "Onion": "পেঁয়াজ", "Paddy": "ধান"}.get(crop, crop)
-    extra_cash = max(0, int(savings_vs_raw))
 
     voice_scripts = {
         "en": (
-            f"Namaste! For your {int(quantity)} quintals of {crop}, the best option is {w_clean_name}. "
+            f"Namaste! For your {int(quantity)} quintals of {crop}, the best option is {w_speech_en}. "
             f"After deducting all transport and mandi fees, you will receive {int(winner['net_realization'])} rupees in hand. "
-            f"Even though {trap_clean_name} quotes {int(highest_raw['listed_price'])} rupees per quintal, heavy travel and spoilage costs leave only {int(highest_raw['net_realization'])} rupees there. "
-            f"So choosing {w_clean_name} saves you {extra_cash} extra rupees."
+            f"Even though {trap_speech_en} quotes {int(highest_raw['listed_price'])} rupees per quintal, heavy travel and spoilage costs leave only {int(highest_raw['net_realization'])} rupees there. "
+            f"So choosing {w_speech_en} saves you {extra_cash} extra rupees."
         ),
         "hi": (
-            f"नमस्ते किसान भाई! आपकी {int(quantity)} क्विंटल {crop_hi} की फसल के लिए सबसे बेहतर विकल्प {w_clean_name} है। "
+            f"नमस्ते किसान भाई! आपकी {int(quantity)} क्विंटल {crop_hi} की फसल के लिए सबसे बेहतर विकल्प {w_speech_hi} है। "
             f"गाड़ी भाड़ा, मंडी शुल्क और नुकसान घटाने के बाद आपके हाथ में पूरे {int(winner['net_realization'])} रुपये आएंगे। "
-            f"भले ही {trap_clean_name} में {int(highest_raw['listed_price'])} रुपये प्रति क्विंटल का भाव दिख रहा है, लेकिन वहां आने-जाने और फसल खराब होने के खर्च के बाद केवल {int(highest_raw['net_realization'])} रुपये ही बचते हैं। "
+            f"भले ही {trap_speech_hi} में {int(highest_raw['listed_price'])} रुपये प्रति क्विंटल का भाव दिख रहा है, लेकिन वहां आने-जाने और फसल खराब होने के खर्च के बाद केवल {int(highest_raw['net_realization'])} रुपये ही बचते हैं। "
             f"इस सलाह से आपको {extra_cash} रुपये का अतिरिक्त फायदा होगा।"
         ),
         "bn": (
-            f"নমস্কার কৃষক বন্ধু! আপনার {int(quantity)} কুইন্টাল {crop_bn} ফসলের জন্য সবচেয়ে লাভজনক বিকল্প হলো {w_clean_name}। "
-            f"গাড়ি ভাড়া, আড়তদারের কমিশন ও ক্ষতির হিসাব বাদ দিয়ে আপনার হাতে নগদ থাকবে {int(winner['net_realization'])} টাকা। "
-            f"যদিও {trap_clean_name}-এ প্রতি কুইন্টাল {int(highest_raw['listed_price'])} টাকা দর দেখাচ্ছে, কিন্তু যাতায়াত ও পচনের খরচ বাদ দিলে সেখানে মাত্র {int(highest_raw['net_realization'])} টাকা পাওয়া যাবে। "
-            f"তাই এই সিদ্ধান্তে আপনার {extra_cash} টাকা বেশি লাভ হবে।"
+            f"নমস্কার দাদা! আপনার {bn_qty} কুইন্টাল {crop_bn}-র জন্য সবচেয়ে ভালো জায়গা হলো {w_speech_bn}। "
+            f"গাড়ি ভাড়া, কমিশন আর সব খরচ বাদ দিয়ে, আপনার হাতে নগদ থাকবে {bn_win_cash} টাকা। "
+            f"দেখুন, {trap_speech_bn}-এ কুইন্টাল প্রতি {bn_trap_rate} টাকা দাম দেখালেও, যাতায়াত আর পচনের খরচ মিটিয়ে ওখানে হাতে আসবে মাত্র {bn_trap_cash} টাকা। "
+            f"তাই {w_speech_bn}-এ বেচলে আপনার {bn_extra} টাকা বেশি লাভ হবে।"
         )
     }
 

@@ -399,8 +399,10 @@ async def synthesize_speech(payload: TtsRequest):
     if not text:
         raise HTTPException(status_code=400, detail="Text is required for speech synthesis.")
     voice = TTS_VOICES.get(payload.lang, TTS_VOICES["en"])
+    rate_map = {"bn": "-2%", "hi": "-3%", "en": "-2%"}
+    tts_rate = rate_map.get(payload.lang, "-2%")
     try:
-        communicate = edge_tts.Communicate(text, voice=voice, rate="-5%")
+        communicate = edge_tts.Communicate(text, voice=voice, rate=tts_rate)
         chunks = []
         async for chunk in communicate.stream():
             if chunk.get("type") == "audio":
