@@ -1,0 +1,13 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
+  "python.analysis.extraPaths": [
+    "${workspaceFolder}/.venv/lib/python3.13/site-packages",
+    "${workspaceFolder}/report_assets",
+    "${workspaceFolder}/backend"
+  ],
+  "python.autoComplete.extraPaths": [
+    "${workspaceFolder}/.venv/lib/python3.13/site-packages",
+    "${workspaceFolder}/report_assets",
+    "${workspaceFolder}/backend"
+  ]
+}

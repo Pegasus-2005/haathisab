@@ -1,0 +1,4 @@
+# Lightweight runtime dependencies for Vercel Serverless FastAPI deployment
+# For full local PyTorch + Scikit-Learn training & report generation, see backend/requirements.txt
+fastapi>=0.115.0
+pydantic>=2.10.0

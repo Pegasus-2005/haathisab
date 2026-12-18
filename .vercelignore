@@ -1,0 +1,16 @@
+.venv
+__pycache__
+*.pyc
+.ruff_cache
+.vscode
+.DS_Store
+*.docx
+*.pptx
+*.tex
+report_assets
+build_project_report.py
+generate_report_charts.py
+generate_architecture_diagram.py
+frontend/node_modules
+EcoHives*
+test_*.docx
