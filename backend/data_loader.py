@@ -113,9 +113,9 @@ CROP_PROFILES = {
 }
 
 INITIAL_BUYER_BIDS = [
-    {"id": "B1", "buyer_name": "FreshCart Retail Direct", "rating": 4.8, "pickup": "Farm-Gate Pickup (₹0 Transport)", "price_premium_pct": -0.02, "commission_pct": 0.0},
-    {"id": "B2", "buyer_name": "Bengal Agro Exports Ltd", "rating": 4.6, "pickup": "Farm-Gate Pickup (₹0 Transport)", "price_premium_pct": 0.01, "commission_pct": 0.01},
-    {"id": "B3", "buyer_name": "Metro Cash & Carry Sourcing", "rating": 4.9, "pickup": "Collection Hub (5 km)", "price_premium_pct": 0.00, "commission_pct": 0.0},
+    {"id": "B1", "buyer_name": "FreshCart Retail Direct", "rating": 4.8, "pickup": "Farm-Gate Pickup (₹0 Transport)", "price_premium_pct": -0.06, "commission_pct": 0.0},
+    {"id": "B2", "buyer_name": "Bengal Agro Exports Ltd", "rating": 4.6, "pickup": "Farm-Gate Pickup (₹0 Transport)", "price_premium_pct": -0.035, "commission_pct": 0.01},
+    {"id": "B3", "buyer_name": "Metro Cash & Carry Sourcing", "rating": 4.9, "pickup": "Collection Hub (5 km)", "price_premium_pct": -0.02, "commission_pct": 0.0},
 ]
 
 def normalize_commodity_name(raw_text: str, filename: str = "") -> str:
@@ -165,7 +165,8 @@ def parse_single_csv(csv_path: str):
     crop = normalize_commodity_name(text, fname)
 
     current_market = None
-    market_prices = {}
+    market_records = {}  # market -> list of (date_or_none, price)
+    daily_agg = {}       # date -> [prices_sum, arrivals_sum, count]
     all_prices = []
     all_arrivals = []
     all_dates = []
@@ -200,21 +201,26 @@ def parse_single_csv(csv_path: str):
                 try:
                     p = float(row[modal_col])
                     if p > 0:
+                        arr = 100.0
+                        if arrival_col and pd.notnull(row[arrival_col]):
+                            try:
+                                arr = float(row[arrival_col])
+                            except ValueError:
+                                arr = 100.0
                         all_prices.append(p)
+                        all_arrivals.append(arr)
                         parsed_d = _try_parse_date(val0)
                         if parsed_d:
                             all_dates.append(parsed_d)
-                        if arrival_col and pd.notnull(row[arrival_col]):
-                            try:
-                                all_arrivals.append(float(row[arrival_col]))
-                            except ValueError:
-                                all_arrivals.append(100.0)
-                        else:
-                            all_arrivals.append(100.0)
+                            if parsed_d not in daily_agg:
+                                daily_agg[parsed_d] = [0.0, 0.0, 0]
+                            daily_agg[parsed_d][0] += p
+                            daily_agg[parsed_d][1] += arr
+                            daily_agg[parsed_d][2] += 1
 
-                        if current_market not in market_prices:
-                            market_prices[current_market] = []
-                        market_prices[current_market].append(p)
+                        if current_market not in market_records:
+                            market_records[current_market] = []
+                        market_records[current_market].append((parsed_d, p))
                 except ValueError:
                     pass
     else:
@@ -251,38 +257,70 @@ def parse_single_csv(csv_path: str):
                 try:
                     p = float(str(row[modal_idx]).strip())
                     if p > 0:
+                        arr = 100.0
+                        if arrival_idx is not None and arrival_idx < len(row) and str(row[arrival_idx]).strip():
+                            try:
+                                arr = float(str(row[arrival_idx]).strip())
+                            except ValueError:
+                                arr = 100.0
                         all_prices.append(p)
+                        all_arrivals.append(arr)
                         parsed_d = _try_parse_date(val0)
                         if parsed_d:
                             all_dates.append(parsed_d)
-                        if arrival_idx is not None and arrival_idx < len(row) and str(row[arrival_idx]).strip():
-                            try:
-                                all_arrivals.append(float(str(row[arrival_idx]).strip()))
-                            except ValueError:
-                                all_arrivals.append(100.0)
-                        else:
-                            all_arrivals.append(100.0)
+                            if parsed_d not in daily_agg:
+                                daily_agg[parsed_d] = [0.0, 0.0, 0]
+                            daily_agg[parsed_d][0] += p
+                            daily_agg[parsed_d][1] += arr
+                            daily_agg[parsed_d][2] += 1
 
-                        if current_market not in market_prices:
-                            market_prices[current_market] = []
-                        market_prices[current_market].append(p)
+                        if current_market not in market_records:
+                            market_records[current_market] = []
+                        market_records[current_market].append((parsed_d, p))
                 except ValueError:
                     pass
 
     if len(all_prices) < 5:
         return None
 
+    # Build chronological daily West Bengal series for time-series ML training
+    if len(daily_agg) >= 10:
+        sorted_days = sorted(daily_agg.keys())
+        chrono_prices = [round(daily_agg[d][0] / daily_agg[d][2], 2) for d in sorted_days]
+        chrono_arrivals = [round(daily_agg[d][1], 2) for d in sorted_days]
+    else:
+        chrono_prices = all_prices[-60:] if len(all_prices) >= 60 else all_prices
+        chrono_arrivals = all_arrivals[-60:] if len(all_arrivals) >= 60 else all_arrivals
+
+    # Keep ALL real markets with chronological sorting, volatility, and momentum
     real_markets = {}
-    for m, p_list in list(market_prices.items())[:5]:
+    for m, recs in market_records.items():
+        if not recs:
+            continue
+        recs_sorted = sorted(recs, key=lambda x: (x[0] is None, x[0] or datetime.min.date()))
+        p_list = [r[1] for r in recs_sorted]
         if len(p_list) > 1:
             mean_val = sum(p_list) / len(p_list)
             std_val = statistics.stdev(p_list)
         else:
             mean_val = float(p_list[0])
             std_val = 0.0
+        vol = round(min(0.18, max(0.03, std_val / mean_val)), 3) if mean_val > 0 and std_val > 0 else 0.06
+
+        # Real historical momentum (% change from earlier window to latest 5 observations)
+        if len(p_list) >= 6:
+            early_avg = sum(p_list[:-5]) / len(p_list[:-5])
+            recent_avg = sum(p_list[-5:]) / 5.0
+            mom = (recent_avg - early_avg) / max(early_avg, 1.0)
+            mom = round(max(-0.06, min(0.06, mom)), 4)
+        else:
+            mom = 0.0
+
         real_markets[m] = {
             "latest_price": float(p_list[-1]),
-            "volatility": round(min(0.18, max(0.03, std_val / mean_val)), 3) if mean_val > 0 and std_val > 0 else 0.06
+            "volatility": vol,
+            "momentum_pct": mom,
+            "records": len(p_list),
         }
 
     backend_dir = os.path.dirname(os.path.abspath(__file__))
@@ -303,8 +341,8 @@ def parse_single_csv(csv_path: str):
         "date_min": date_min,
         "date_max": date_max,
         "date_range": date_range,
-        "price_series": all_prices[-60:] if len(all_prices) >= 60 else all_prices,
-        "arrival_series": all_arrivals[-60:] if len(all_arrivals) >= 60 else all_arrivals,
+        "price_series": chrono_prices,
+        "arrival_series": chrono_arrivals,
         "real_markets": real_markets
     }
 

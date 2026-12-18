@@ -2,37 +2,25 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Wheat,
   TrendingUp,
-  TrendingDown,
   Truck,
-  ShieldCheck,
   AlertTriangle,
   Volume2,
   VolumeX,
-  Sparkles,
   CheckCircle2,
-  Building2,
   ShoppingBag,
-  Coins,
-  ArrowRight,
-  Clock,
   ChevronDown,
-  ChevronUp,
   X,
-  FileJson,
   Scale,
   Zap,
-  SlidersHorizontal,
-  Info,
-  Warehouse,
   Receipt,
-  Store,
-  Layers,
   Check,
   Trash2,
-  Award,
-  Handshake
+  Handshake,
+  LogOut,
+  User,
+  ClipboardList,
+  Loader2
 } from 'lucide-react';
-import RouteMap from './components/RouteMap.jsx';
 import {
   ResponsiveContainer,
   LineChart,
@@ -43,23 +31,33 @@ import {
   Tooltip,
   Legend
 } from 'recharts';
+import RouteMap from './components/RouteMap.jsx';
+import AuthScreen from './components/AuthScreen.jsx';
+import { TRANSLATIONS } from './i18n/translations.js';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? 'http://localhost:8000' : '');
 
-// Indian Rupee formatting with Indian comma grouping
 const formatRupee = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '₹0';
   return '₹' + Math.round(val).toLocaleString('en-IN');
 };
 
 export default function App() {
+  // Auth & Farmer Session State
+  const [authToken, setAuthToken] = useState(() => localStorage.getItem('ks_token') || '');
+  const [farmer, setFarmer] = useState(null);
+  const [checkingAuth, setCheckingAuth] = useState(true);
+
+  // Language State (drives 100% of UI + Neural TTS)
+  const [lang, setLang] = useState(() => localStorage.getItem('ks_lang') || 'bn');
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.bn;
+
   // Global & Seed Data State
   const [seedInfo, setSeedInfo] = useState(null);
-  const [loadingSeed, setLoadingSeed] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
 
-  // Farmer Input State (Human-Centered Defaults)
+  // Farmer Input State
   const [crop, setCrop] = useState('Tomato');
   const [quantity, setQuantity] = useState(25);
   const [quality, setQuality] = useState('FAQ');
@@ -67,20 +65,24 @@ export default function App() {
   const [storage, setStorage] = useState('Open / Shed Storage');
   const [cashUrgency, setCashUrgency] = useState('Today / Urgent');
 
-  // Active Advisory Result
+  // Active Advisory Result & Orders
   const [analysis, setAnalysis] = useState(null);
+  const [orders, setOrders] = useState([]);
+  const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
 
-  // Language & Audio Speech State
-  const [lang, setLang] = useState('bn'); // Default to Bengali as West Bengal dataset, or toggle freely
+  // Audio Speech State (Neural TTS + fallback)
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const audioRef = useRef(null);
+  const audioUrlRef = useRef(null);
 
   // Marketplace Tab State
-  const [marketTab, setMarketTab] = useState('all'); // 'all' | 'mandi' | 'buyer'
+  const [marketTab, setMarketTab] = useState('all');
 
   // Reverse Auction Bid Form & Action State
   const [buyerName, setBuyerName] = useState('');
   const [bidPrice, setBidPrice] = useState('');
-  const [pickupType, setPickupType] = useState('Farm-Gate Pickup (₹0 Transport)');
+  const [pickupType] = useState('Farm-Gate Pickup (₹0 Transport)');
   const [submittingBid, setSubmittingBid] = useState(false);
   const [bidSuccessMessage, setBidSuccessMessage] = useState(null);
   const [acceptedDeal, setAcceptedDeal] = useState(null);
@@ -88,60 +90,139 @@ export default function App() {
   const [negotiatePrice, setNegotiatePrice] = useState('');
   const [negotiationFeedback, setNegotiationFeedback] = useState(null);
 
-  // Evaluator / Technical Mode Drawer
+  // Evaluator / Technical Mode Drawer & Presets
   const [techDrawerOpen, setTechDrawerOpen] = useState(false);
   const [presetsDropdownOpen, setPresetsDropdownOpen] = useState(false);
 
-  // Audio Reference
-  const synthRef = useRef(window.speechSynthesis || null);
-
-  // Map human-centered values to backend parameters
   const getBackendStorage = (val) => (val === 'Cold Storage' ? 'Cold Storage' : 'Normal');
   const getBackendUrgency = (val) => {
     if (val === 'Today / Urgent') return 'High';
     if (val === 'Within 3-4 Days') return 'Medium';
-    return 'Low'; // 'No Rush'
+    return 'Low';
   };
 
-  // Live Lambda for Technical Mode Telemetry
   const liveLambda = useMemo(() => {
     const base = cashUrgency === 'Today / Urgent' ? 0.85 : cashUrgency === 'Within 3-4 Days' ? 0.55 : 0.25;
     const adj = storage === 'Cold Storage' ? -0.15 : 0.10;
     return Math.min(1.0, Math.max(0.1, Number((base + adj).toFixed(2))));
   }, [cashUrgency, storage]);
 
-  // Initial Fetch on Mount
+  // Verify existing token on mount
   useEffect(() => {
-    fetchSeedInfo();
+    const verifySession = async () => {
+      if (!authToken) {
+        setCheckingAuth(false);
+        return;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+        if (!res.ok) throw new Error('Invalid session');
+        const data = await res.json();
+        setFarmer(data.farmer);
+        if (data.farmer?.preferred_lang) setLang(data.farmer.preferred_lang);
+        if (data.farmer?.village_cluster) setLocation(data.farmer.village_cluster);
+        if (data.farmer?.default_crop) setCrop(data.farmer.default_crop);
+      } catch {
+        localStorage.removeItem('ks_token');
+        setAuthToken('');
+        setFarmer(null);
+      } finally {
+        setCheckingAuth(false);
+      }
+    };
+    verifySession();
   }, []);
 
-  const fetchSeedInfo = async () => {
+  // Load seed info + orders once authenticated
+  useEffect(() => {
+    if (!farmer) return;
+    fetchSeedInfo(farmer.default_crop || 'Tomato', farmer.village_cluster || 'Singur Farm Cluster (Hooghly)');
+    fetchOrders();
+  }, [farmer?.id]);
+
+  // Clean up audio on unmount
+  useEffect(() => {
+    return () => {
+      handleStopSpeak();
+    };
+  }, []);
+
+  const handleAuthenticated = (token, farmerObj) => {
+    localStorage.setItem('ks_token', token);
+    setAuthToken(token);
+    setFarmer(farmerObj);
+    if (farmerObj?.preferred_lang) {
+      setLang(farmerObj.preferred_lang);
+      localStorage.setItem('ks_lang', farmerObj.preferred_lang);
+    }
+    if (farmerObj?.village_cluster) setLocation(farmerObj.village_cluster);
+    if (farmerObj?.default_crop) setCrop(farmerObj.default_crop);
+  };
+
+  const handleSignOut = async () => {
+    handleStopSpeak();
+    if (authToken) {
+      fetch(`${API_BASE}/api/auth/logout`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}` },
+      }).catch(() => {});
+    }
+    localStorage.removeItem('ks_token');
+    setAuthToken('');
+    setFarmer(null);
+    setAnalysis(null);
+  };
+
+  const handleLanguageChange = (newLang) => {
+    handleStopSpeak();
+    setLang(newLang);
+    localStorage.setItem('ks_lang', newLang);
+    if (authToken) {
+      fetch(`${API_BASE}/api/auth/profile`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({ preferred_lang: newLang }),
+      }).catch(() => {});
+    }
+  };
+
+  const fetchOrders = async () => {
+    if (!authToken) return;
     try {
-      setLoadingSeed(true);
+      const res = await fetch(`${API_BASE}/api/orders`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setOrders(data.orders || []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const fetchSeedInfo = async (initCrop = 'Tomato', initLoc = 'Singur Farm Cluster (Hooghly)') => {
+    try {
       const res = await fetch(`${API_BASE}/api/seed-info`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setSeedInfo(data);
-      if (data.crops?.length) setCrop(data.crops[0]);
-      if (data.locations?.length) setLocation(data.locations[1] || data.locations[0]);
-      // Trigger initial analysis
-      runAnalysis(
-        data.crops?.[0] || 'Tomato',
-        25,
-        data.locations?.[1] || 'Singur Farm Cluster (Hooghly)',
-        'Open / Shed Storage',
-        'Today / Urgent',
-        'FAQ'
-      );
+      const startCrop = data.crops?.includes(initCrop) ? initCrop : (data.crops?.[0] || 'Tomato');
+      const startLoc = data.locations?.includes(initLoc) ? initLoc : (data.locations?.[1] || data.locations?.[0]);
+      setCrop(startCrop);
+      setLocation(startLoc);
+      runAnalysis(startCrop, 25, startLoc, 'Open / Shed Storage', 'Today / Urgent', 'FAQ');
     } catch (err) {
       console.error('Failed to load seed info:', err);
-      setErrorMsg('Cannot reach backend on port 8000. Ensure server is active.');
-    } finally {
-      setLoadingSeed(false);
+      setErrorMsg(t.backendError);
     }
   };
 
-  // Run Optimization Call
   const runAnalysis = async (c = crop, q = quantity, loc = location, st = storage, urg = cashUrgency, qual = quality) => {
     try {
       setAnalyzing(true);
@@ -152,25 +233,24 @@ export default function App() {
         location: loc,
         storage: getBackendStorage(st),
         urgency: getBackendUrgency(urg),
-        quality: qual
+        quality: qual,
       };
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setAnalysis(data);
     } catch (err) {
       console.error('Analysis failed:', err);
-      setErrorMsg('Failed to fetch market optimization.');
+      setErrorMsg(t.analysisError);
     } finally {
       setAnalyzing(false);
     }
   };
 
-  // 1-Click Preset Demonstrations
   const applyPreset = (presetCrop, presetQty, presetLoc, presetStorage, presetUrgency, presetQuality = 'FAQ') => {
     setCrop(presetCrop);
     setQuantity(presetQty);
@@ -182,47 +262,79 @@ export default function App() {
     runAnalysis(presetCrop, presetQty, presetLoc, presetStorage, presetUrgency, presetQuality);
   };
 
-  // TTS Speech Synthesis Handler
-  const handleToggleSpeak = () => {
-    if (!analysis?.rag_explanations) return;
-    if (!('speechSynthesis' in window)) {
-      alert('Speech synthesis is not supported on this device/browser.');
-      return;
-    }
-
-    if (isSpeaking) {
-      window.speechSynthesis.cancel();
-      setIsSpeaking(false);
-      return;
-    }
-
-    window.speechSynthesis.cancel();
-    const text = analysis.rag_explanations[lang] || analysis.rag_explanations.en;
-    const utterance = new SpeechSynthesisUtterance(text);
-    const langMap = { bn: 'bn-IN', hi: 'hi-IN', en: 'en-IN' };
-    utterance.lang = langMap[lang] || 'en-IN';
-    utterance.rate = 0.92;
-    utterance.pitch = 1.0;
-    utterance.onend = () => setIsSpeaking(false);
-    utterance.onerror = () => setIsSpeaking(false);
-    setIsSpeaking(true);
-    window.speechSynthesis.speak(utterance);
-  };
-
+  // Neural TTS Playback via /api/tts with browser speechSynthesis fallback
   const handleStopSpeak = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
     if ('speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      setIsSpeaking(false);
+    }
+    setIsSpeaking(false);
+    setLoadingAudio(false);
+  };
+
+  const handleToggleSpeak = async () => {
+    if (!analysis) return;
+
+    if (isSpeaking || loadingAudio) {
+      handleStopSpeak();
+      return;
+    }
+
+    const spokenText =
+      analysis.voice_scripts?.[lang] ||
+      analysis.rag_explanations?.[lang] ||
+      analysis.rag_explanations?.en;
+
+    if (!spokenText) return;
+
+    try {
+      setLoadingAudio(true);
+      const res = await fetch(`${API_BASE}/api/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: spokenText, lang }),
+      });
+      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      audioUrlRef.current = url;
+
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => handleStopSpeak();
+      audio.onerror = () => handleStopSpeak();
+
+      setLoadingAudio(false);
+      setIsSpeaking(true);
+      await audio.play();
+    } catch (err) {
+      console.warn('Neural TTS unavailable, falling back to browser voice:', err);
+      setLoadingAudio(false);
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(spokenText);
+      const langMap = { bn: 'bn-IN', hi: 'hi-IN', en: 'en-IN' };
+      utterance.lang = langMap[lang] || 'en-IN';
+      utterance.rate = 0.92;
+      utterance.onend = () => setIsSpeaking(false);
+      utterance.onerror = () => setIsSpeaking(false);
+      setIsSpeaking(true);
+      window.speechSynthesis.speak(utterance);
     }
   };
 
   // Submit Reverse Auction Direct Buyer Offer
   const handleBidSubmit = async (e) => {
     e.preventDefault();
-    if (!buyerName.trim() || !bidPrice || isNaN(bidPrice)) {
-      alert('Please enter a valid Buyer Name and Price.');
-      return;
-    }
+    if (!buyerName.trim() || !bidPrice || isNaN(bidPrice)) return;
 
     try {
       setSubmittingBid(true);
@@ -235,87 +347,72 @@ export default function App() {
         location,
         storage: getBackendStorage(storage),
         urgency: getBackendUrgency(cashUrgency),
-        quality
+        quality,
       };
 
       const res = await fetch(`${API_BASE}/api/auction/bid`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const updatedAnalysis = await res.json();
       setAnalysis(updatedAnalysis);
-      setBidSuccessMessage(`Offer from "${buyerName.trim()}" at ₹${Number(bidPrice).toLocaleString('en-IN')}/qtl submitted!`);
+      setBidSuccessMessage(`${buyerName.trim()} • ₹${Number(bidPrice).toLocaleString('en-IN')}/${t.qtlUnit}`);
       setBuyerName('');
       setBidPrice('');
       setTimeout(() => setBidSuccessMessage(null), 6000);
-      // Refresh seed-info
       fetch(`${API_BASE}/api/seed-info`).then((r) => r.json()).then(setSeedInfo).catch(() => {});
     } catch (err) {
       console.error('Bid failed:', err);
-      alert('Failed to submit offer.');
     } finally {
       setSubmittingBid(false);
     }
   };
 
-  // Delete Latest Direct Buyer Offer
   const handleDeleteLatestBid = async () => {
     try {
       setSubmittingBid(true);
-      const payload = {
-        crop,
-        quantity: Number(quantity),
-        location,
-        storage: getBackendStorage(storage),
-        urgency: getBackendUrgency(cashUrgency),
-        quality
-      };
-
       const res = await fetch(`${API_BASE}/api/auction/bid/delete-latest`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          crop,
+          quantity: Number(quantity),
+          location,
+          storage: getBackendStorage(storage),
+          urgency: getBackendUrgency(cashUrgency),
+          quality,
+        }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const updatedAnalysis = await res.json();
       setAnalysis(updatedAnalysis);
-      setBidSuccessMessage('Latest direct buyer offer deleted successfully.');
-      setTimeout(() => setBidSuccessMessage(null), 5000);
       fetch(`${API_BASE}/api/seed-info`).then((r) => r.json()).then(setSeedInfo).catch(() => {});
     } catch (err) {
       console.error('Delete bid failed:', err);
-      alert('Failed to delete latest offer.');
     } finally {
       setSubmittingBid(false);
     }
   };
 
-  // Negotiate / Counter-Offer Direct Buyer Bid
   const handleNegotiateSubmit = async (bidId) => {
-    if (!negotiatePrice || isNaN(negotiatePrice) || Number(negotiatePrice) <= 0) {
-      alert('Please enter a valid counter-offer rate in ₹/qtl.');
-      return;
-    }
-
+    if (!negotiatePrice || isNaN(negotiatePrice) || Number(negotiatePrice) <= 0) return;
     try {
       setSubmittingBid(true);
-      const payload = {
-        bid_id: bidId,
-        proposed_price: Number(negotiatePrice),
-        crop,
-        quantity: Number(quantity),
-        location,
-        storage: getBackendStorage(storage),
-        urgency: getBackendUrgency(cashUrgency),
-        quality
-      };
-
       const res = await fetch(`${API_BASE}/api/auction/negotiate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify({
+          bid_id: bidId,
+          proposed_price: Number(negotiatePrice),
+          crop,
+          quantity: Number(quantity),
+          location,
+          storage: getBackendStorage(storage),
+          urgency: getBackendUrgency(cashUrgency),
+          quality,
+        }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const updatedAnalysis = await res.json();
@@ -327,13 +424,42 @@ export default function App() {
       fetch(`${API_BASE}/api/seed-info`).then((r) => r.json()).then(setSeedInfo).catch(() => {});
     } catch (err) {
       console.error('Negotiation failed:', err);
-      alert('Failed to submit counter-offer.');
     } finally {
       setSubmittingBid(false);
     }
   };
 
-  // 5-Day Recharts Forecast Line Data
+  // Accept Deal & Persist to SQLite Orders
+  const handleAcceptDeal = async (opt) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/orders`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          buyer_name: opt.option_name.replace('Direct Buyer: ', ''),
+          crop,
+          quantity: Number(quantity),
+          quality,
+          agreed_price: opt.listed_price,
+          net_payout: opt.net_realization,
+          pickup: opt.pickup || t.farmGateZero,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAcceptedDeal({ ...opt, order_ref: data.order?.order_ref });
+        fetchOrders();
+        return;
+      }
+    } catch {
+      // fallback to local modal
+    }
+    setAcceptedDeal(opt);
+  };
+
   const forecastChartData = useMemo(() => {
     if (!analysis?.forecast_series) return [];
     const series = analysis.forecast_series;
@@ -342,9 +468,7 @@ export default function App() {
       const row = { day };
       Object.keys(series).forEach((mandi) => {
         const item = series[mandi]?.find((x) => x.day === day);
-        if (item) {
-          row[mandi] = item.price;
-        }
+        if (item) row[mandi] = item.price;
       });
       return row;
     });
@@ -356,59 +480,60 @@ export default function App() {
   }, [analysis]);
 
   const chartPalette = ['#16a34a', '#2563eb', '#dc2626', '#d97706', '#7c3aed', '#0891b2', '#e11d48'];
-
   const getMandiColor = (mandi, idx) => {
     const staticMap = {
       'Koley Market (Kolkata)': '#dc2626',
       'Baruipur Mandi': '#16a34a',
       'Singur Mandi': '#2563eb',
       'Dankuni Market': '#d97706',
-      'Burdwan Mandi': '#7c3aed'
+      'Burdwan Mandi': '#7c3aed',
     };
     return staticMap[mandi] || chartPalette[idx % chartPalette.length];
   };
 
-  // Filtered Marketplace Options
   const displayedOptions = useMemo(() => {
     if (!analysis?.ranked_options) return [];
-    if (marketTab === 'mandi') {
-      return analysis.ranked_options.filter((o) => o.type === 'MANDI_NOW' || o.type === 'MANDI_WAIT');
-    }
-    if (marketTab === 'buyer') {
-      return analysis.ranked_options.filter((o) => o.type === 'REVERSE_AUCTION');
-    }
+    if (marketTab === 'mandi') return analysis.ranked_options.filter((o) => o.type === 'MANDI_NOW' || o.type === 'MANDI_WAIT');
+    if (marketTab === 'buyer') return analysis.ranked_options.filter((o) => o.type === 'REVERSE_AUCTION');
     return analysis.ranked_options;
   }, [analysis, marketTab]);
 
-  // Human Readable Strategy Description
-  const getStrategyHumanBadge = (tag) => {
-    switch (tag) {
-      case 'SELL NOW':
-        return { text: 'Sell Today at Local Mandi', bg: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
-      case 'WAIT':
-        return { text: 'Hold 3 Days for Higher Rate', bg: 'bg-blue-50 text-blue-800 border-blue-200' };
-      case 'CHANGE MARKET':
-        return { text: 'Travel to Distant High-Paying Mandi', bg: 'bg-amber-50 text-amber-800 border-amber-200' };
-      case 'REVERSE AUCTION':
-        return { text: 'Accept Direct Buyer Contract (Skip Mandi)', bg: 'bg-emerald-100 text-[#14532d] border-emerald-300' };
-      default:
-        return { text: tag, bg: 'bg-stone-100 text-stone-800 border-stone-200' };
-    }
-  };
-
-  // Total Deductions for Winner
+  // Total Deductions for Winner (exact cash deductions matching Net Realization)
   const winnerTotalDeductions = useMemo(() => {
     if (!analysis?.winner) return 0;
     const w = analysis.winner;
-    return w.transport_cost + w.commission_cost + w.spoilage_loss + w.uncertainty_risk;
+    return (w.transport_cost || 0) + (w.commission_cost || 0) + (w.spoilage_loss || 0) + (w.holding_cost || 0);
   }, [analysis]);
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen bg-[#fafaf9] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[#14532d] animate-spin" />
+      </div>
+    );
+  }
+
+  if (!farmer) {
+    return (
+      <AuthScreen
+        apiBase={API_BASE}
+        lang={lang}
+        setLang={handleLanguageChange}
+        onAuthenticated={handleAuthenticated}
+      />
+    );
+  }
+
+  const winnerPlace = analysis?.winner?.option_name
+    ?.replace(' (Wait 3 Days)', '')
+    ?.replace(' (Sell Today)', '');
 
   return (
     <div className="min-h-screen bg-[#fafaf9] text-stone-800 flex flex-col font-sans selection:bg-emerald-100 selection:text-emerald-900">
 
       {/* 1. TOP NAVIGATION BAR */}
       <nav className="bg-white border-b border-stone-200/80 sticky top-0 z-40 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
 
           {/* Left Brand Emblem */}
           <div className="flex items-center space-x-3">
@@ -417,14 +542,12 @@ export default function App() {
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <span className="text-xl font-black tracking-tight text-stone-900">KisanSathi</span>
-                <span className="bg-emerald-50 text-[#14532d] text-[11px] font-bold px-2 py-0.5 rounded-full border border-emerald-200">
-                  AgriLink Live
+                <span className="text-lg sm:text-xl font-black tracking-tight text-stone-900">{t.brandName}</span>
+                <span className="bg-emerald-50 text-[#14532d] text-[10px] font-bold px-2 py-0.5 rounded-full border border-emerald-200 hidden sm:inline">
+                  {t.brandBadge}
                 </span>
               </div>
-              <p className="text-xs text-stone-500 font-medium hidden sm:block">
-                Smart Mandi Realization & Verified Direct Buyer Advisory
-              </p>
+              <p className="text-xs text-stone-500 font-medium hidden lg:block">{t.brandSubtitle}</p>
             </div>
           </div>
 
@@ -433,12 +556,12 @@ export default function App() {
             {[
               { id: 'bn', label: 'বাংলা' },
               { id: 'hi', label: 'हिंदी' },
-              { id: 'en', label: 'English' }
+              { id: 'en', label: 'English' },
             ].map((item) => (
               <button
                 key={item.id}
-                onClick={() => setLang(item.id)}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
+                onClick={() => handleLanguageChange(item.id)}
+                className={`px-2.5 sm:px-3 py-1 text-xs font-bold rounded-lg transition ${
                   lang === item.id
                     ? 'bg-white text-stone-900 shadow-sm border border-stone-200/60'
                     : 'text-stone-500 hover:text-stone-800'
@@ -449,23 +572,45 @@ export default function App() {
             ))}
           </div>
 
-          {/* Right Controls: Presets Dropdown & Evaluator Mode Toggle */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
+          {/* Right Controls: Farmer Pill, Orders, Presets, Tech Specs, Sign Out */}
+          <div className="flex items-center space-x-1.5 sm:space-x-2">
+            {/* Farmer Account Pill */}
+            <div className="hidden xl:flex items-center space-x-1.5 bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs">
+              <User className="w-3.5 h-3.5 text-[#14532d]" />
+              <span className="font-bold text-stone-900">{farmer.name}</span>
+              <span className="text-[10px] font-mono text-emerald-800">+91 {farmer.phone}</span>
+            </div>
+
+            {/* My Orders Button */}
+            <button
+              type="button"
+              onClick={() => setOrdersDrawerOpen(true)}
+              className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
+            >
+              <ClipboardList className="w-3.5 h-3.5 text-[#14532d]" />
+              <span className="hidden md:inline">{t.myOrders}</span>
+              {orders.length > 0 && (
+                <span className="bg-[#14532d] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
+                  {orders.length}
+                </span>
+              )}
+            </button>
+
             {/* Presets Dropdown */}
             <div className="relative">
               <button
                 onClick={() => setPresetsDropdownOpen(!presetsDropdownOpen)}
-                className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-3 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
+                className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
               >
                 <Zap className="w-3.5 h-3.5 text-amber-600" />
-                <span className="hidden md:inline">Demo Scenarios</span>
+                <span className="hidden md:inline">{t.demoScenarios}</span>
                 <ChevronDown className="w-3 h-3 text-stone-500" />
               </button>
 
               {presetsDropdownOpen && (
                 <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
                   <div className="px-3 py-1.5 text-[10px] font-bold text-stone-400 uppercase tracking-wider">
-                    Quick-Load Real Demonstrations
+                    {t.quickLoadHeader}
                   </div>
                   <button
                     onClick={() => applyPreset('Tomato', 25, 'Singur Farm Cluster (Hooghly)', 'Open / Shed Storage', 'Today / Urgent')}
@@ -473,8 +618,8 @@ export default function App() {
                   >
                     <span className="text-base">🍅</span>
                     <div>
-                      <div className="font-bold text-stone-800">Ripe Tomatoes - Urgent Sale</div>
-                      <div className="text-[10px] text-stone-500">25 qtl, Singur, Open Storage, Need Cash Today</div>
+                      <div className="font-bold text-stone-800">{t.presetTomatoTitle}</div>
+                      <div className="text-[10px] text-stone-500">{t.presetTomatoSub}</div>
                     </div>
                   </button>
                   <button
@@ -483,8 +628,8 @@ export default function App() {
                   >
                     <span className="text-base">🥔</span>
                     <div>
-                      <div className="font-bold text-stone-800">Cold-Stored Potatoes - Hold & Sell</div>
-                      <div className="text-[10px] text-stone-500">50 qtl, Memari/Burdwan, Cold Storage, No Rush</div>
+                      <div className="font-bold text-stone-800">{t.presetPotatoTitle}</div>
+                      <div className="text-[10px] text-stone-500">{t.presetPotatoSub}</div>
                     </div>
                   </button>
                   <button
@@ -493,24 +638,32 @@ export default function App() {
                   >
                     <span className="text-base">🧅</span>
                     <div>
-                      <div className="font-bold text-stone-800">Direct Buyer Auction - Onion</div>
-                      <div className="text-[10px] text-stone-500">30 qtl, Baruipur, Open Storage, Medium Urgency</div>
+                      <div className="font-bold text-stone-800">{t.presetOnionTitle}</div>
+                      <div className="text-[10px] text-stone-500">{t.presetOnionSub}</div>
                     </div>
                   </button>
                 </div>
               )}
             </div>
 
-            {/* Tech Specs / Evaluator Button */}
+            {/* Tech Specs Button */}
             <button
               onClick={() => setTechDrawerOpen(true)}
-              className="bg-[#14532d] hover:bg-[#166534] text-white text-xs font-bold px-3 py-2 rounded-xl transition shadow-sm flex items-center space-x-1.5"
+              className="bg-[#14532d] hover:bg-[#166534] text-white text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl transition shadow-sm flex items-center space-x-1.5"
             >
               <Scale className="w-3.5 h-3.5 text-emerald-300" />
-              <span className="hidden sm:inline">Tech Specs</span>
-              <span className="bg-emerald-950 text-emerald-300 text-[10px] px-1.5 py-0.2 rounded font-mono">
-                λ
-              </span>
+              <span className="hidden sm:inline">{t.techSpecs}</span>
+              <span className="bg-emerald-950 text-emerald-300 text-[10px] px-1.5 py-0.2 rounded font-mono">λ</span>
+            </button>
+
+            {/* Sign Out */}
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title={t.signOut}
+              className="bg-stone-100 hover:bg-rose-50 hover:text-rose-700 text-stone-600 text-xs font-semibold p-2 rounded-xl border border-stone-200 transition"
+            >
+              <LogOut className="w-3.5 h-3.5" />
             </button>
           </div>
 
@@ -530,7 +683,7 @@ export default function App() {
       {/* MAIN CONTENT AREA */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex-1 w-full space-y-6">
 
-        {/* STEP 1: MY HARVEST DETAILS (GROUNDED PASSBOOK CARD) */}
+        {/* STEP 1: MY HARVEST DETAILS */}
         <section className="bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-5 border-b border-stone-100 gap-2">
             <div>
@@ -538,37 +691,30 @@ export default function App() {
                 <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-black flex items-center justify-center">
                   1
                 </span>
-                <h2 className="text-base font-bold text-stone-900 tracking-tight">
-                  My Harvest Details
-                </h2>
+                <h2 className="text-base font-bold text-stone-900 tracking-tight">{t.step1Title}</h2>
               </div>
-              <p className="text-xs text-stone-500 mt-0.5 ml-8">
-                Enter your crop, location, and storage to find where you pocket the most money today.
-              </p>
+              <p className="text-xs text-stone-500 mt-0.5 ml-8">{t.step1Sub}</p>
             </div>
-
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
 
             {/* Crop Selector Pills */}
             <div className="lg:col-span-1 space-y-1.5">
-              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">
-                Crop
-              </label>
+              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.cropLabel}</label>
               <div className="grid grid-cols-2 gap-1.5">
                 {[
                   { name: 'Tomato', icon: '🍅' },
                   { name: 'Potato', icon: '🥔' },
                   { name: 'Onion', icon: '🧅' },
-                  { name: 'Paddy', icon: '🌾' }
+                  { name: 'Paddy', icon: '🌾' },
                 ].map((item) => (
                   <button
                     key={item.name}
                     type="button"
                     onClick={() => {
                       setCrop(item.name);
-                      runAnalysis(item.name, quantity, location, storage, cashUrgency);
+                      runAnalysis(item.name, quantity, location, storage, cashUrgency, quality);
                     }}
                     className={`px-2 py-2 rounded-xl text-xs font-bold border transition flex items-center justify-center space-x-1.5 ${
                       crop === item.name
@@ -577,21 +723,17 @@ export default function App() {
                     }`}
                   >
                     <span>{item.icon}</span>
-                    <span>{item.name}</span>
+                    <span>{t.crops[item.name] || item.name}</span>
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Quantity Stepper & Conversion */}
+            {/* Quantity Stepper */}
             <div className="lg:col-span-1 space-y-1.5">
               <div className="flex justify-between items-center">
-                <label className="text-xs font-bold text-stone-600 uppercase tracking-wider">
-                  Quantity (Qtl)
-                </label>
-                <span className="text-[10px] text-stone-400 font-mono">
-                  {quantity * 100} kg
-                </span>
+                <label className="text-xs font-bold text-stone-600 uppercase tracking-wider">{t.quantityLabel}</label>
+                <span className="text-[10px] text-stone-400 font-mono">{quantity * 100} kg</span>
               </div>
               <div className="flex items-center bg-stone-50 border border-stone-200 rounded-xl p-1">
                 <button
@@ -599,35 +741,34 @@ export default function App() {
                   onClick={() => {
                     const next = Math.max(5, quantity - 5);
                     setQuantity(next);
-                    runAnalysis(crop, next, location, storage, cashUrgency);
+                    runAnalysis(crop, next, location, storage, cashUrgency, quality);
                   }}
                   className="w-8 h-8 rounded-lg bg-white border border-stone-200 text-stone-700 font-bold hover:bg-stone-100 flex items-center justify-center text-sm shadow-xs"
                 >
                   -
                 </button>
                 <div className="flex-1 text-center font-mono font-bold text-stone-900 text-sm">
-                  {quantity} <span className="text-xs text-stone-500 font-sans font-normal">qtl</span>
+                  {quantity} <span className="text-xs text-stone-500 font-sans font-normal">{t.qtlUnit}</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
                     const next = Math.min(150, quantity + 5);
                     setQuantity(next);
-                    runAnalysis(crop, next, location, storage, cashUrgency);
+                    runAnalysis(crop, next, location, storage, cashUrgency, quality);
                   }}
                   className="w-8 h-8 rounded-lg bg-white border border-stone-200 text-stone-700 font-bold hover:bg-stone-100 flex items-center justify-center text-sm shadow-xs"
                 >
                   +
                 </button>
               </div>
-              {/* Quick Preset Chips */}
               <div className="flex space-x-1 pt-0.5">
                 {[15, 25, 50, 100].map((v) => (
                   <button
                     key={v}
                     onClick={() => {
                       setQuantity(v);
-                      runAnalysis(crop, v, location, storage, cashUrgency);
+                      runAnalysis(crop, v, location, storage, cashUrgency, quality);
                     }}
                     className={`flex-1 py-0.5 text-[10px] rounded font-mono font-semibold border ${
                       quantity === v
@@ -641,41 +782,39 @@ export default function App() {
               </div>
             </div>
 
-            {/* My Village / Cluster */}
+            {/* Farm Cluster */}
             <div className="lg:col-span-1 space-y-1.5">
-              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">
-                My Farm Cluster
-              </label>
+              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.clusterLabel}</label>
               <select
                 value={location}
                 onChange={(e) => {
                   setLocation(e.target.value);
-                  runAnalysis(crop, quantity, e.target.value, storage, cashUrgency);
+                  runAnalysis(crop, quantity, e.target.value, storage, cashUrgency, quality);
                 }}
                 className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2.5 text-xs font-semibold text-stone-800 focus:outline-none focus:ring-2 focus:ring-[#14532d]"
               >
-                <option value="Singur Farm Cluster (Hooghly)">Singur (Hooghly)</option>
-                <option value="Baruipur Farm Cluster (South 24 Parganas)">Baruipur (South 24 Parganas)</option>
-                <option value="Memari Farm Cluster (Purba Bardhaman)">Memari / Burdwan</option>
+                {Object.entries(t.clusters).map(([val, label]) => (
+                  <option key={val} value={val}>
+                    {label}
+                  </option>
+                ))}
               </select>
             </div>
 
             {/* Storage Condition */}
             <div className="lg:col-span-1 space-y-1.5">
-              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">
-                Storage Facility
-              </label>
+              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.storageLabel}</label>
               <div className="grid grid-cols-2 gap-1.5">
                 {[
-                  { id: 'Open / Shed Storage', label: 'Open Shed', icon: '🏠' },
-                  { id: 'Cold Storage', label: 'Cold Store', icon: '❄️' }
+                  { id: 'Open / Shed Storage', label: t.openShed, icon: '🏠' },
+                  { id: 'Cold Storage', label: t.coldStore, icon: '❄️' },
                 ].map((s) => (
                   <button
                     key={s.id}
                     type="button"
                     onClick={() => {
                       setStorage(s.id);
-                      runAnalysis(crop, quantity, location, s.id, cashUrgency);
+                      runAnalysis(crop, quantity, location, s.id, cashUrgency, quality);
                     }}
                     className={`py-2 px-1 text-center rounded-xl text-xs font-bold border transition ${
                       storage === s.id
@@ -692,21 +831,19 @@ export default function App() {
 
             {/* Cash Need Urgency */}
             <div className="lg:col-span-1 space-y-1.5">
-              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">
-                When Do You Need Cash?
-              </label>
+              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.urgencyLabel}</label>
               <div className="grid grid-cols-3 gap-1">
                 {[
-                  { id: 'Today / Urgent', label: 'Today', sub: 'Urgent' },
-                  { id: 'Within 3-4 Days', label: '3-4 Days', sub: 'Can wait' },
-                  { id: 'No Rush', label: 'No Rush', sub: 'Hold' }
+                  { id: 'Today / Urgent', label: t.urgencyToday, sub: t.urgencyTodaySub },
+                  { id: 'Within 3-4 Days', label: t.urgency34, sub: t.urgency34Sub },
+                  { id: 'No Rush', label: t.urgencyNoRush, sub: t.urgencyNoRushSub },
                 ].map((u) => (
                   <button
                     key={u.id}
                     type="button"
                     onClick={() => {
                       setCashUrgency(u.id);
-                      runAnalysis(crop, quantity, location, storage, u.id);
+                      runAnalysis(crop, quantity, location, storage, u.id, quality);
                     }}
                     className={`py-1.5 px-1 text-center rounded-xl border transition ${
                       cashUrgency === u.id
@@ -725,14 +862,12 @@ export default function App() {
 
             {/* Crop Quality Grade */}
             <div className="lg:col-span-1 space-y-1.5">
-              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">
-                Crop Quality
-              </label>
+              <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.qualityLabel}</label>
               <div className="grid grid-cols-3 gap-1">
                 {[
-                  { id: 'Grade A', label: 'Grade A', sub: '+6% rate' },
-                  { id: 'FAQ', label: 'FAQ', sub: 'Standard' },
-                  { id: 'Grade B', label: 'Grade B', sub: '-8% rate' }
+                  { id: 'Grade A', label: t.qualityGradeA, sub: t.qualityGradeASub },
+                  { id: 'FAQ', label: t.qualityFAQ, sub: t.qualityFAQSub },
+                  { id: 'Grade B', label: t.qualityGradeB, sub: t.qualityGradeBSub },
                 ].map((qOpt) => (
                   <button
                     key={qOpt.id}
@@ -759,10 +894,9 @@ export default function App() {
           </div>
         </section>
 
-        {/* STEP 2: PRIMARY RECOMMENDATION CARD ("WHERE YOU EARN MOST") */}
+        {/* STEP 2: PRIMARY RECOMMENDATION CARD */}
         {analysis && (
           <section className="bg-white rounded-3xl p-6 sm:p-7 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-emerald-700/40 relative overflow-hidden">
-            {/* Top Green Accent Bar */}
             <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#14532d] via-emerald-600 to-[#14532d]"></div>
 
             <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-6 border-b border-stone-100 gap-4">
@@ -772,36 +906,38 @@ export default function App() {
                     2
                   </span>
                   <span className="text-xs font-bold text-emerald-800 uppercase tracking-widest">
-                    Primary Market Recommendation
+                    {t.primaryRecLabel}
                   </span>
                   <span className="bg-emerald-100 text-[#14532d] text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase border border-emerald-300">
-                    Verified Optimal Choice
+                    {t.verifiedOptimal}
                   </span>
                 </div>
 
-                {/* Big Clear Human Headline */}
                 <h2 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight mt-2">
-                  {analysis.winner?.strategy_tag === 'REVERSE AUCTION' && 'Direct Buyer Offer Beats the Mandis'}
-                  {analysis.winner?.strategy_tag === 'WAIT' && `Hold for 3 Days and Sell at ${analysis.winner?.option_name.replace(' (Wait 3 Days)', '')}`}
-                  {analysis.winner?.strategy_tag === 'SELL NOW' && `Sell Today at ${analysis.winner?.option_name.replace(' (Sell Today)', '')}`}
-                  {analysis.winner?.strategy_tag === 'CHANGE MARKET' && `Travel to ${analysis.winner?.option_name.replace(' (Sell Today)', '')} for Higher Realization`}
+                  {analysis.winner?.strategy_tag === 'REVERSE AUCTION' && t.headlineReverseAuction}
+                  {analysis.winner?.strategy_tag === 'WAIT' && `${t.headlineWait} ${winnerPlace}`}
+                  {analysis.winner?.strategy_tag === 'SELL NOW' && `${t.headlineSellNow} ${winnerPlace}`}
+                  {analysis.winner?.strategy_tag === 'CHANGE MARKET' && `${t.headlineChangeMarket} ${winnerPlace}`}
                 </h2>
                 <p className="text-xs sm:text-sm text-stone-600 mt-1 font-medium">
-                  Strategy: <span className="font-bold text-stone-900">{getStrategyHumanBadge(analysis.winner?.strategy_tag).text}</span> via <span className="font-semibold text-stone-800">{analysis.winner?.option_name}</span>.
+                  {t.strategyPrefix}{' '}
+                  <span className="font-bold text-stone-900">
+                    {t.strategyHuman[analysis.winner?.strategy_tag] || analysis.winner?.strategy_tag}
+                  </span>{' '}
+                  {t.viaPrefix} <span className="font-semibold text-stone-800">{analysis.winner?.option_name}</span>.
                 </p>
               </div>
 
-              {/* Big Take-Home Pay Box */}
               <div className="bg-emerald-50/80 rounded-2xl p-4 sm:px-6 sm:py-4 border border-emerald-200 flex flex-col justify-center items-start lg:items-end">
                 <span className="text-xs font-bold text-emerald-900 uppercase tracking-wider">
-                  Estimated Cash in Hand (Net Realization)
+                  {t.estCashInHand}
                 </span>
                 <div className="text-3xl sm:text-4xl font-black text-[#14532d] tabular-nums tracking-tight mt-0.5">
                   {formatRupee(analysis.winner?.net_realization)}
                 </div>
                 <div className="text-[11px] text-emerald-700 font-semibold mt-0.5 flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  All transport, commission & spoilage deducted
+                  {t.allDeductedNote}
                 </div>
               </div>
             </div>
@@ -811,40 +947,39 @@ export default function App() {
               <div className="flex items-center space-x-2 mb-3">
                 <AlertTriangle className="w-4 h-4 text-amber-600" />
                 <h3 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
-                  The Mandi Headline Price Illusion
+                  {t.trapSectionTitle}
                 </h3>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                {/* Trap Box */}
                 <div className="bg-white rounded-xl p-3.5 border border-amber-200/80">
                   <div className="flex justify-between items-center text-amber-800 font-bold mb-1">
-                    <span>Highest Quoted Rate (Headline Trap)</span>
+                    <span>{t.highestQuotedTitle}</span>
                     <span className="font-mono text-sm tabular-nums text-stone-900">
-                      {formatRupee(analysis.highest_raw_option?.listed_price)} / qtl
+                      {formatRupee(analysis.highest_raw_option?.listed_price)} / {t.qtlUnit}
                     </span>
                   </div>
                   <div className="text-stone-600 text-[11px]">
-                    Market: <strong className="text-stone-800">{analysis.highest_raw_option?.option_name}</strong>
+                    {t.marketLabel} <strong className="text-stone-800">{analysis.highest_raw_option?.option_name}</strong>
                   </div>
                   <div className="mt-2 text-stone-500 space-y-0.5 border-t border-stone-100 pt-1.5 text-[11px]">
                     <div className="flex justify-between">
-                      <span>Gross Nominal Value:</span>
+                      <span>{t.grossNominalValue}</span>
                       <span className="font-mono tabular-nums">{formatRupee(analysis.highest_raw_option?.gross_revenue)}</span>
                     </div>
                     <div className="flex justify-between text-rose-600">
-                      <span>Transport, Spoilage & Risk Loss:</span>
+                      <span>{t.hiddenLosses}</span>
                       <span className="font-mono tabular-nums">
                         -{formatRupee(
                           (analysis.highest_raw_option?.transport_cost || 0) +
                           (analysis.highest_raw_option?.commission_cost || 0) +
                           (analysis.highest_raw_option?.spoilage_loss || 0) +
-                          (analysis.highest_raw_option?.uncertainty_risk || 0)
+                          (analysis.highest_raw_option?.holding_cost || 0)
                         )}
                       </span>
                     </div>
                     <div className="flex justify-between font-bold text-stone-800 pt-1 border-t border-stone-100">
-                      <span>Actual Take-Home:</span>
+                      <span>{t.actualTakeHome}</span>
                       <span className="font-mono tabular-nums text-stone-900">
                         {formatRupee(analysis.highest_raw_option?.net_realization)}
                       </span>
@@ -852,28 +987,27 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* KisanSathi Reality Box */}
                 <div className="bg-white rounded-xl p-3.5 border border-emerald-300">
                   <div className="flex justify-between items-center text-emerald-800 font-bold mb-1">
-                    <span>KisanSathi Recommended Choice</span>
+                    <span>{t.recommendedChoiceTitle}</span>
                     <span className="font-mono text-sm tabular-nums text-[#14532d] font-black">
-                      {formatRupee(analysis.winner?.listed_price)} / qtl
+                      {formatRupee(analysis.winner?.listed_price)} / {t.qtlUnit}
                     </span>
                   </div>
                   <div className="text-stone-600 text-[11px]">
-                    Option: <strong className="text-stone-800">{analysis.winner?.option_name}</strong>
+                    {t.optionLabel} <strong className="text-stone-800">{analysis.winner?.option_name}</strong>
                   </div>
                   <div className="mt-2 text-stone-500 space-y-0.5 border-t border-stone-100 pt-1.5 text-[11px]">
                     <div className="flex justify-between">
-                      <span>Gross Value:</span>
+                      <span>{t.grossValue}</span>
                       <span className="font-mono tabular-nums">{formatRupee(analysis.winner?.gross_revenue)}</span>
                     </div>
                     <div className="flex justify-between text-stone-600">
-                      <span>All Hidden Deductions:</span>
+                      <span>{t.allHiddenDeductions}</span>
                       <span className="font-mono tabular-nums text-stone-700">-{formatRupee(winnerTotalDeductions)}</span>
                     </div>
                     <div className="flex justify-between font-black text-emerald-900 bg-emerald-50 px-2 py-0.5 rounded -mx-1 pt-1">
-                      <span>Net Extra Cash Saved:</span>
+                      <span>{t.netExtraSaved}</span>
                       <span className="font-mono tabular-nums text-[#14532d] font-black">
                         +{formatRupee(analysis.net_gain_over_raw)}
                       </span>
@@ -883,7 +1017,7 @@ export default function App() {
               </div>
             </div>
 
-            {/* AUDIO ADVISORY STRIP */}
+            {/* NEURAL AUDIO ADVISORY STRIP */}
             <div className="mt-6 pt-5 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-start space-x-3 max-w-3xl">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center flex-shrink-0 mt-0.5">
@@ -892,11 +1026,11 @@ export default function App() {
                 <div>
                   <div className="flex items-center space-x-2">
                     <span className="text-xs font-bold text-stone-800 uppercase tracking-wider">
-                      Farmer Audio Advisory ({lang === 'bn' ? 'বাংলা' : lang === 'hi' ? 'हिंदी' : 'English'})
+                      {t.audioAdvisoryTitle} ({lang === 'bn' ? 'বাংলা' : lang === 'hi' ? 'हिंदी' : 'English'})
                     </span>
                     {isSpeaking && (
                       <span className="inline-flex items-center text-[10px] bg-rose-100 text-rose-800 font-bold px-2 py-0.5 rounded-full animate-pulse">
-                        Speaking live...
+                        {t.speakingLive}
                       </span>
                     )}
                   </div>
@@ -906,7 +1040,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Speech Controls */}
               <div className="flex items-center space-x-2 flex-shrink-0">
                 <button
                   type="button"
@@ -917,18 +1050,17 @@ export default function App() {
                       : 'bg-[#14532d] hover:bg-[#166534] text-white'
                   }`}
                 >
-                  {isSpeaking ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  <span>{isSpeaking ? 'Pause Audio' : lang === 'bn' ? 'পরামর্শ শুনুন' : lang === 'hi' ? 'सलाह सुनें' : 'Listen to Advice'}</span>
+                  {loadingAudio ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : isSpeaking ? (
+                    <VolumeX className="w-4 h-4" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                  <span>
+                    {loadingAudio ? t.loadingAudio : isSpeaking ? t.pauseAudio : t.listenAdvice}
+                  </span>
                 </button>
-                {isSpeaking && (
-                  <button
-                    type="button"
-                    onClick={handleStopSpeak}
-                    className="px-3 py-2.5 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200 border border-stone-200"
-                  >
-                    Stop
-                  </button>
-                )}
               </div>
             </div>
 
@@ -945,73 +1077,73 @@ export default function App() {
                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100">
                   <div className="flex items-center space-x-2">
                     <Receipt className="w-5 h-5 text-[#14532d]" />
-                    <h3 className="text-base font-bold text-stone-900">
-                      Transparent Cost Receipt
-                    </h3>
+                    <h3 className="text-base font-bold text-stone-900">{t.costReceiptTitle}</h3>
                   </div>
                   <span className="text-[11px] font-semibold text-stone-400 font-mono">
-                    {crop} • {quantity} qtl
+                    {t.crops[crop] || crop} • {quantity} {t.qtlUnit}
                   </span>
                 </div>
 
                 <p className="text-xs text-stone-500 mb-4">
-                  Passbook itemization for <strong className="text-stone-800">{analysis.winner?.option_name}</strong>. See exactly how every rupee is accounted for.
+                  {t.receiptSubPrefix} <strong className="text-stone-800">{analysis.winner?.option_name}</strong>. {t.receiptSubSuffix}
                 </p>
 
-                {/* Ledger Items */}
                 <div className="space-y-2.5 text-xs font-medium border-t border-b border-stone-100 py-3">
                   <div className="flex justify-between items-center">
-                    <span className="text-stone-600">Gross Harvest Value (Quoted Price × {quantity} qtl):</span>
+                    <span className="text-stone-600">{t.grossHarvestValue} ({quantity} {t.qtlUnit}):</span>
                     <span className="font-mono tabular-nums text-emerald-700 font-bold text-sm">
                       +{formatRupee(analysis.winner?.gross_revenue)}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-stone-600">
-                    <span>Transport & Road Toll Cost ({analysis.winner?.distance_km} km):</span>
+                    <span>{t.transportCostLabel} ({analysis.winner?.distance_km} km):</span>
                     <span className="font-mono tabular-nums text-rose-600 font-semibold">
                       -{formatRupee(analysis.winner?.transport_cost)}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-stone-600">
-                    <span>Mandi Commission:</span>
+                    <span>{t.mandiCommissionLabel}:</span>
                     <span className="font-mono tabular-nums text-rose-600 font-semibold">
                       -{formatRupee(analysis.winner?.commission_cost)}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-stone-600">
-                    <span>Transit & Holding Spoilage Loss:</span>
+                    <span>{t.spoilageLossLabel}:</span>
                     <span className="font-mono tabular-nums text-rose-600 font-semibold">
                       -{formatRupee(analysis.winner?.spoilage_loss)}
                     </span>
                   </div>
-                  <div className="flex justify-between items-center text-stone-600">
-                    <span>Market Volatility Risk Buffer:</span>
-                    <span className="font-mono tabular-nums text-rose-600 font-semibold">
-                      -{formatRupee(analysis.winner?.uncertainty_risk)}
-                    </span>
-                  </div>
+                  {(analysis.winner?.holding_cost || 0) > 0 && (
+                    <div className="flex justify-between items-center text-stone-600">
+                      <span>{t.coldStorageFeeLabel}:</span>
+                      <span className="font-mono tabular-nums text-rose-600 font-semibold">
+                        -{formatRupee(analysis.winner?.holding_cost)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
-                {/* Final Net Line */}
                 <div className="mt-4 pt-1 flex justify-between items-baseline">
                   <div>
                     <span className="text-xs font-bold text-stone-900 uppercase tracking-wider block">
-                      True Cash In Hand
+                      {t.trueCashInHand}
                     </span>
-                    <span className="text-[10px] text-stone-500">
-                      Net Realization transferred to farmer account
-                    </span>
+                    <span className="text-[10px] text-stone-500">{t.netTransferredNote}</span>
                   </div>
                   <div className="text-2xl font-black text-[#14532d] font-mono tabular-nums">
                     {formatRupee(analysis.winner?.net_realization)}
                   </div>
                 </div>
+
+                <div className="mt-2 flex justify-between items-center text-[11px] text-stone-400">
+                  <span>{t.riskBufferNote}:</span>
+                  <span className="font-mono">±{formatRupee(analysis.winner?.uncertainty_risk)}</span>
+                </div>
               </div>
 
-              {/* Revenue Retention Progress Bar */}
-              <div className="mt-6 pt-4 border-t border-stone-100">
+              <div className="mt-5 pt-4 border-t border-stone-100">
                 <div className="flex justify-between text-[11px] font-semibold text-stone-600 mb-1.5">
-                  <span>Net Revenue Retention Rate:</span>
+                  <span>{t.netRetentionRate}</span>
                   <span className="font-mono text-emerald-800 font-bold">
                     {analysis.winner?.gross_revenue
                       ? ((analysis.winner.net_realization / analysis.winner.gross_revenue) * 100).toFixed(1)
@@ -1022,21 +1154,19 @@ export default function App() {
                   <div
                     className="bg-[#14532d] h-full"
                     style={{
-                      width: `${analysis.winner?.gross_revenue ? (analysis.winner.net_realization / analysis.winner.gross_revenue) * 100 : 0}%`
+                      width: `${analysis.winner?.gross_revenue ? (analysis.winner.net_realization / analysis.winner.gross_revenue) * 100 : 0}%`,
                     }}
-                    title="Net Cash in Hand"
                   ></div>
                   <div
                     className="bg-rose-400 h-full"
                     style={{
-                      width: `${analysis.winner?.gross_revenue ? (winnerTotalDeductions / analysis.winner.gross_revenue) * 100 : 0}%`
+                      width: `${analysis.winner?.gross_revenue ? (winnerTotalDeductions / analysis.winner.gross_revenue) * 100 : 0}%`,
                     }}
-                    title="Total Deductions"
                   ></div>
                 </div>
                 <div className="flex justify-between text-[10px] text-stone-400 mt-1 font-medium">
-                  <span className="text-emerald-700">■ Cash in Hand</span>
-                  <span className="text-rose-500">■ Friction & Losses</span>
+                  <span className="text-emerald-700">■ {t.legendCashInHand}</span>
+                  <span className="text-rose-500">■ {t.legendFriction}</span>
                 </div>
               </div>
             </div>
@@ -1047,20 +1177,15 @@ export default function App() {
                 <div className="flex items-center justify-between pb-3 mb-2 border-b border-stone-100">
                   <div className="flex items-center space-x-2">
                     <TrendingUp className="w-5 h-5 text-[#14532d]" />
-                    <h3 className="text-base font-bold text-stone-900">
-                      5-Day Mandi Price Outlook
-                    </h3>
+                    <h3 className="text-base font-bold text-stone-900">{t.outlookTitle}</h3>
                   </div>
                   <span className="text-[11px] bg-stone-100 text-stone-600 font-semibold px-2 py-0.5 rounded-md border border-stone-200">
-                    XGBoost + Sequential Trend
+                    {t.outlookBadge}
                   </span>
                 </div>
 
-                <p className="text-xs text-stone-500 mb-3">
-                  Simulated price trajectory across regional mandis to evaluate if waiting 3 to 5 days pays off after accounting for crop spoilage.
-                </p>
+                <p className="text-xs text-stone-500 mb-3">{t.outlookSub}</p>
 
-                {/* Line Chart */}
                 <div className="h-60 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={forecastChartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
@@ -1079,7 +1204,7 @@ export default function App() {
                           borderRadius: '12px',
                           border: '1px solid #e7e5e4',
                           fontSize: '11px',
-                          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)'
+                          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: '9px', paddingTop: '8px' }} />
@@ -1101,8 +1226,8 @@ export default function App() {
               </div>
 
               <div className="mt-3 pt-3 border-t border-stone-100 text-[11px] text-stone-500 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-                <span>*Real 5-day trajectory projected by PyTorch LSTM & HistGradientBoosting models.</span>
-                <span className="font-semibold text-stone-700">Agmarknet West Bengal</span>
+                <span>{t.outlookFootNote}</span>
+                <span className="font-semibold text-stone-700">{t.outlookSourceLabel}</span>
               </div>
             </div>
 
@@ -1111,10 +1236,10 @@ export default function App() {
 
         {/* INTERACTIVE WEST BENGAL ROUTE MAP */}
         {analysis && (
-          <RouteMap analysis={analysis} crop={crop} quantity={quantity} quality={quality} />
+          <RouteMap analysis={analysis} crop={crop} quantity={quantity} quality={quality} lang={lang} t={t} />
         )}
 
-        {/* STEP 4: COMPARE ALL MANDIS & DIRECT BUYER OFFERS (MARKETPLACE MATRIX) */}
+        {/* STEP 4: COMPARE ALL MANDIS & DIRECT BUYER OFFERS */}
         {analysis?.ranked_options && (
           <section className="bg-white rounded-2xl p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-stone-100 gap-3">
@@ -1123,38 +1248,32 @@ export default function App() {
                   <span className="w-6 h-6 rounded-full bg-stone-900 text-white text-xs font-black flex items-center justify-center">
                     3
                   </span>
-                  <h3 className="text-base font-bold text-stone-900">
-                    Compare All Mandis & Direct Buyer Offers
-                  </h3>
+                  <h3 className="text-base font-bold text-stone-900">{t.compareTitle}</h3>
                 </div>
-                <p className="text-xs text-stone-500 mt-0.5 ml-8">
-                  Ranked by actual take-home money in your pocket. Higher quoted rates often mask heavy hidden travel & spoilage costs.
-                </p>
+                <p className="text-xs text-stone-500 mt-0.5 ml-8">{t.compareSub}</p>
               </div>
 
-              {/* Segmented Filter Tabs */}
               <div className="flex items-center bg-stone-100 p-1 rounded-xl self-start sm:self-auto border border-stone-200">
                 {[
-                  { id: 'all', label: `All (${analysis.ranked_options.length})` },
-                  { id: 'mandi', label: 'Mandis' },
-                  { id: 'buyer', label: 'Direct Buyers' }
-                ].map((t) => (
+                  { id: 'all', label: `${t.tabAll} (${analysis.ranked_options.length})` },
+                  { id: 'mandi', label: t.tabMandis },
+                  { id: 'buyer', label: t.tabDirectBuyers },
+                ].map((tab) => (
                   <button
-                    key={t.id}
-                    onClick={() => setMarketTab(t.id)}
+                    key={tab.id}
+                    onClick={() => setMarketTab(tab.id)}
                     className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                      marketTab === t.id
+                      marketTab === tab.id
                         ? 'bg-white text-stone-900 shadow-xs border border-stone-200/60'
                         : 'text-stone-500 hover:text-stone-800'
                     }`}
                   >
-                    {t.label}
+                    {tab.label}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* Negotiation Status Banner */}
             {negotiationFeedback && (
               <div className={`px-4 py-3 rounded-xl border text-xs font-semibold flex items-center justify-between ${
                 negotiationFeedback.status === 'ACCEPTED'
@@ -1170,19 +1289,21 @@ export default function App() {
               </div>
             )}
 
-            {/* Clean Scannable Marketplace Cards/Rows */}
             <div className="space-y-2.5">
               {displayedOptions.map((opt, index) => {
                 const isOptimal = opt.option_name === analysis.winner?.option_name;
                 const isTrap = opt.option_name === analysis.highest_raw_option?.option_name && !isOptimal;
-                const totalDeductions = opt.transport_cost + opt.commission_cost + opt.spoilage_loss + opt.uncertainty_risk;
+                const totalDeductions =
+                  (opt.transport_cost || 0) +
+                  (opt.commission_cost || 0) +
+                  (opt.spoilage_loss || 0) +
+                  (opt.holding_cost || 0);
 
-                // Simple Risk Tag
-                let riskBadge = { label: 'Low Risk', color: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
+                let riskBadge = { label: t.riskLow, color: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
                 if (opt.type === 'MANDI_WAIT') {
-                  riskBadge = { label: 'High Spoilage Risk', color: 'text-rose-700 bg-rose-50 border-rose-200' };
+                  riskBadge = { label: t.riskHighSpoilage, color: 'text-rose-700 bg-rose-50 border-rose-200' };
                 } else if (opt.distance_km > 30) {
-                  riskBadge = { label: 'Moderate Haul', color: 'text-amber-700 bg-amber-50 border-amber-200' };
+                  riskBadge = { label: t.riskModerateHaul, color: 'text-amber-700 bg-amber-50 border-amber-200' };
                 }
 
                 return (
@@ -1195,8 +1316,6 @@ export default function App() {
                     }`}
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-
-                      {/* Left: Market / Buyer info */}
                       <div className="flex items-start sm:items-center space-x-3">
                         <div className={`w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs flex-shrink-0 ${
                           isOptimal ? 'bg-[#14532d] text-white' : 'bg-stone-100 text-stone-600'
@@ -1208,17 +1327,17 @@ export default function App() {
                             <span className="font-bold text-sm text-stone-900">{opt.option_name}</span>
                             {isOptimal && (
                               <span className="bg-[#14532d] text-white text-[10px] font-black px-2 py-0.5 rounded-full uppercase tracking-wider">
-                                Recommended
+                                {t.badgeRecommended}
                               </span>
                             )}
                             {opt.is_negotiated && (
                               <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-blue-300">
-                                {opt.negotiation_status === 'ACCEPTED' ? 'Offer Accepted' : 'Countered'}
+                                {opt.negotiation_status === 'ACCEPTED' ? t.badgeOfferAccepted : t.badgeCountered}
                               </span>
                             )}
                             {opt.is_custom && (
                               <span className="bg-purple-100 text-purple-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-purple-300">
-                                Custom Offer
+                                {t.badgeCustomOffer}
                               </span>
                             )}
                             {opt.is_custom && (
@@ -1228,70 +1347,64 @@ export default function App() {
                                   e.stopPropagation();
                                   handleDeleteLatestBid();
                                 }}
-                                title="Delete this custom offer"
                                 className="inline-flex items-center space-x-1 text-[10px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-300 px-2 py-0.5 rounded-full transition"
                               >
                                 <Trash2 className="w-2.5 h-2.5" />
-                                <span>Delete</span>
+                                <span>{t.deleteBtn}</span>
                               </button>
                             )}
                             {isTrap && (
                               <span className="bg-amber-100 text-amber-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300">
-                                Quoted Price Trap
+                                {t.badgeQuotedTrap}
                               </span>
                             )}
                           </div>
                           <div className="flex items-center space-x-3 mt-1 text-xs text-stone-500">
                             <span className="flex items-center">
                               <Truck className="w-3 h-3 mr-1 text-stone-400" />
-                              {opt.distance_km === 0 ? 'Farm-Gate (₹0 Travel)' : `${opt.distance_km} km away`}
+                              {opt.distance_km === 0 ? t.farmGateZero : `${opt.distance_km} ${t.kmAway}`}
                             </span>
                             <span className={`text-[10px] font-semibold px-1.5 py-0.2 rounded border ${riskBadge.color}`}>
                               {riskBadge.label}
                             </span>
                             <span className="text-[10px] text-stone-400 font-medium">
-                              Type: {opt.strategy_tag}
+                              {t.typeLabel} {opt.strategy_tag}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      {/* Right: Price Breakdown & Net Cash In Hand */}
-                      <div className="flex items-center justify-between sm:justify-end space-x-6 pt-2 sm:pt-0 border-t sm:border-t-0 border-stone-100">
-                        {/* Quoted Headline Rate */}
+                      <div className="flex items-center justify-between sm:justify-end space-x-4 sm:space-x-6 pt-2 sm:pt-0 border-t sm:border-t-0 border-stone-100">
                         <div className="text-left sm:text-right">
-                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">Quoted Rate</span>
+                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.quotedRateLabel}</span>
                           <span className="text-xs font-mono font-bold text-stone-700 tabular-nums">
-                            {formatRupee(opt.listed_price)}/qtl
+                            {formatRupee(opt.listed_price)}/{t.qtlUnit}
                           </span>
                         </div>
 
-                        {/* Deductions */}
                         <div className="text-left sm:text-right hidden md:block">
-                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">Deductions</span>
+                          <span className="text-[10px] text-stone-400 uppercase font-semibold block">{t.deductionsLabel}</span>
                           <span className="text-xs font-mono font-semibold text-rose-600 tabular-nums">
                             -{formatRupee(totalDeductions)}
                           </span>
                         </div>
 
-                        {/* Net Cash in Hand */}
                         <div className="text-right pl-3 sm:border-l sm:border-stone-200">
-                          <span className="text-[10px] text-stone-500 uppercase font-bold block">Cash In Hand</span>
+                          <span className="text-[10px] text-stone-500 uppercase font-bold block">{t.cashInHandLabel}</span>
                           <span className="text-base sm:text-lg font-black text-[#14532d] font-mono tabular-nums">
                             {formatRupee(opt.net_realization)}
                           </span>
                         </div>
 
-                        {/* Direct Buyer Actions: Accept Deal & Negotiate */}
                         {opt.type === 'REVERSE_AUCTION' && opt.bid_id && (
                           <div className="flex items-center space-x-1.5 pl-2">
                             <button
                               type="button"
-                              onClick={() => setAcceptedDeal(opt)}
+                              onClick={() => handleAcceptDeal(opt)}
                               className="bg-[#14532d] hover:bg-[#166534] text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition shadow-xs flex items-center space-x-1 whitespace-nowrap"
                             >
                               <Check className="w-3 h-3" />
-                              <span>Accept Deal</span>
+                              <span>{t.acceptDealBtn}</span>
                             </button>
                             <button
                               type="button"
@@ -1306,19 +1419,17 @@ export default function App() {
                               className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-[11px] font-bold px-2.5 py-1.5 rounded-lg transition flex items-center space-x-1 whitespace-nowrap"
                             >
                               <Handshake className="w-3 h-3" />
-                              <span>Negotiate</span>
+                              <span>{t.negotiateBtn}</span>
                             </button>
                           </div>
                         )}
                       </div>
-
                     </div>
 
-                    {/* Inline Counter-Offer Bar */}
                     {opt.type === 'REVERSE_AUCTION' && negotiatingBidId === opt.bid_id && (
                       <div className="mt-3 pt-3 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-stone-50/90 p-3 rounded-xl">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                          <span className="font-bold text-stone-700">Propose Higher Rate:</span>
+                          <span className="font-bold text-stone-700">{t.proposeHigherRate}</span>
                           {[2, 4, 6].map((pct) => {
                             const suggested = Math.round(opt.listed_price * (1 + pct / 100));
                             return (
@@ -1347,14 +1458,14 @@ export default function App() {
                             onClick={() => handleNegotiateSubmit(opt.bid_id)}
                             className="bg-[#14532d] hover:bg-[#166534] text-white text-xs font-bold px-3 py-1.5 rounded-lg transition disabled:opacity-50"
                           >
-                            Send Counter
+                            {t.sendCounterBtn}
                           </button>
                           <button
                             type="button"
                             onClick={() => setNegotiatingBidId(null)}
                             className="text-xs font-semibold text-stone-500 hover:text-stone-800 px-2 py-1"
                           >
-                            Cancel
+                            {t.cancelBtn}
                           </button>
                         </div>
                       </div>
@@ -1364,23 +1475,19 @@ export default function App() {
               })}
             </div>
 
-            {/* DIRECT BUYER BID SUBMISSION CARD (REVERSE AUCTION SIMULATOR) */}
+            {/* DIRECT BUYER BID SUBMISSION CARD */}
             <div className="mt-6 pt-6 border-t border-stone-200/90">
               <div className="bg-stone-50/80 rounded-2xl p-5 border border-stone-200/90">
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center space-x-2">
                     <ShoppingBag className="w-5 h-5 text-amber-600" />
-                    <h4 className="text-sm font-bold text-stone-900">
-                      Submit Verified Direct Buyer Offer (Reverse Auction)
-                    </h4>
+                    <h4 className="text-sm font-bold text-stone-900">{t.submitOfferTitle}</h4>
                   </div>
                   <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full border border-amber-300">
-                    Live Simulator
+                    {t.liveSimulatorBadge}
                   </span>
                 </div>
-                <p className="text-xs text-stone-500 mb-4">
-                  Are you a bulk buyer, retail chain, or food processor? Submit a farm-gate offer. If your net rate beats the mandis, KisanSathi immediately flips to your contract.
-                </p>
+                <p className="text-xs text-stone-500 mb-4">{t.submitOfferSub}</p>
 
                 {bidSuccessMessage && (
                   <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl text-xs font-semibold flex items-center space-x-2">
@@ -1391,11 +1498,11 @@ export default function App() {
 
                 <form onSubmit={handleBidSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 text-xs">
                   <div className="sm:col-span-5">
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Buyer Enterprise Name</label>
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">{t.buyerEnterpriseLabel}</label>
                     <input
                       type="text"
                       required
-                      placeholder="e.g. Ninjacart Direct, Reliance Retail, BigBasket"
+                      placeholder={t.buyerPlaceholder}
                       value={buyerName}
                       onChange={(e) => setBuyerName(e.target.value)}
                       className="w-full bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-[#14532d]"
@@ -1403,7 +1510,7 @@ export default function App() {
                   </div>
 
                   <div className="sm:col-span-3">
-                    <label className="block text-[11px] font-bold text-stone-600 mb-1">Offer Rate (₹/Quintal)</label>
+                    <label className="block text-[11px] font-bold text-stone-600 mb-1">{t.offerRateLabel}</label>
                     <input
                       type="number"
                       required
@@ -1421,18 +1528,17 @@ export default function App() {
                       className="flex-1 bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2 px-3 rounded-xl transition shadow-sm flex items-center justify-center space-x-2 disabled:opacity-50 text-xs"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-300" />
-                      <span>{submittingBid ? 'Submitting...' : 'Place Direct Offer'}</span>
+                      <span>{submittingBid ? t.submittingBtn : t.placeOfferBtn}</span>
                     </button>
-                    {(analysis?.custom_bids_count > 0 || (seedInfo?.buyer_bids?.length > 3)) && (
+                    {(analysis?.custom_bids_count > 0 || seedInfo?.buyer_bids?.length > 3) && (
                       <button
                         type="button"
                         onClick={handleDeleteLatestBid}
                         disabled={submittingBid}
-                        title="Delete the latest custom direct buyer offer"
                         className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 font-bold py-2 px-3 rounded-xl transition shadow-xs flex items-center justify-center space-x-1.5 text-xs whitespace-nowrap"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                        <span>Delete Latest</span>
+                        <span>{t.deleteLatestBtn}</span>
                       </button>
                     )}
                   </div>
@@ -1450,17 +1556,15 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-3">
           <div className="flex items-center space-x-2">
             <Wheat className="w-4 h-4 text-[#14532d]" />
-            <span className="font-bold text-stone-800">KisanSathi AI</span>
-            <span>— AI-Driven Net Realization Optimization for West Bengal Farmers</span>
+            <span className="font-bold text-stone-800">{t.brandName} AI</span>
+            <span>— {t.footerTagline}</span>
           </div>
           <div className="flex items-center space-x-4">
-            <span>FastAPI Port: <strong className="text-stone-800">8000</strong></span>
-            <span>UI: <strong className="text-stone-800">Vite 5173</strong></span>
-            <button
-              onClick={() => setTechDrawerOpen(true)}
-              className="text-[#14532d] font-bold hover:underline"
-            >
-              Evaluator Specs & RAG
+            <button onClick={() => setOrdersDrawerOpen(true)} className="text-stone-700 font-semibold hover:underline">
+              {t.myOrders} ({orders.length})
+            </button>
+            <button onClick={() => setTechDrawerOpen(true)} className="text-[#14532d] font-bold hover:underline">
+              {t.evaluatorSpecsBtn}
             </button>
           </div>
         </div>
@@ -1476,8 +1580,8 @@ export default function App() {
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-stone-900">Farm-Gate Order Confirmed</h3>
-                  <p className="text-[11px] text-emerald-700 font-semibold">Reverse Auction Contract Locked</p>
+                  <h3 className="text-base font-black text-stone-900">{t.orderConfirmedTitle}</h3>
+                  <p className="text-[11px] text-emerald-700 font-semibold">{t.orderConfirmedSub}</p>
                 </div>
               </div>
               <button
@@ -1491,27 +1595,33 @@ export default function App() {
 
             <div className="bg-[#fafaf9] rounded-2xl p-4 border border-stone-200 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-stone-500">Order Reference:</span>
-                <span className="font-mono font-bold text-stone-900">KS-{acceptedDeal.bid_id || 'ORD'}-{quantity}Q</span>
+                <span className="text-stone-500">{t.orderRefLabel}</span>
+                <span className="font-mono font-bold text-stone-900">
+                  {acceptedDeal.order_ref || `KS-${acceptedDeal.bid_id || 'ORD'}-${quantity}Q`}
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-500">Buyer:</span>
+                <span className="text-stone-500">{t.buyerLabel}</span>
                 <span className="font-bold text-stone-900">{acceptedDeal.option_name.replace('Direct Buyer: ', '')}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-500">Harvest Lot:</span>
-                <span className="font-semibold text-stone-800">{crop} • {quantity} qtl ({quality})</span>
+                <span className="text-stone-500">{t.harvestLotLabel}</span>
+                <span className="font-semibold text-stone-800">
+                  {t.crops[crop] || crop} • {quantity} {t.qtlUnit} ({quality})
+                </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-500">Pickup Logistics:</span>
-                <span className="font-semibold text-emerald-800">{acceptedDeal.pickup || 'Farm-Gate Pickup Confirmed'}</span>
+                <span className="text-stone-500">{t.pickupLogisticsLabel}</span>
+                <span className="font-semibold text-emerald-800">{acceptedDeal.pickup || t.farmGateZero}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-stone-500">Agreed Price:</span>
-                <span className="font-mono font-bold text-stone-900">{formatRupee(acceptedDeal.listed_price)} / qtl</span>
+                <span className="text-stone-500">{t.agreedPriceLabel}</span>
+                <span className="font-mono font-bold text-stone-900">
+                  {formatRupee(acceptedDeal.listed_price)} / {t.qtlUnit}
+                </span>
               </div>
               <div className="flex justify-between pt-2 border-t border-stone-200 text-sm">
-                <span className="font-black text-stone-900">Confirmed Net Payout:</span>
+                <span className="font-black text-stone-900">{t.confirmedPayoutLabel}</span>
                 <span className="font-mono font-black text-[#14532d]">{formatRupee(acceptedDeal.net_realization)}</span>
               </div>
             </div>
@@ -1521,30 +1631,78 @@ export default function App() {
               onClick={() => setAcceptedDeal(null)}
               className="w-full bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2.5 rounded-xl text-xs transition"
             >
-              Done & Return to Dashboard
+              {t.doneReturnBtn}
             </button>
           </div>
         </div>
       )}
 
-      {/* EVALUATOR / TECHNICAL MODE DRAWER (SECONDARY FOR PANEL) */}
+      {/* MY ORDERS DRAWER */}
+      {ordersDrawerOpen && (
+        <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end">
+          <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-stone-200 overflow-y-auto">
+            <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50 sticky top-0 z-10">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 bg-[#14532d] text-white rounded-lg">
+                  <ClipboardList className="w-4 h-4 text-emerald-300" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-stone-900">{t.ordersDrawerTitle}</h3>
+                  <p className="text-xs text-stone-500">{t.ordersDrawerSub}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setOrdersDrawerOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white border border-stone-200 text-stone-500 hover:text-stone-900 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3 flex-1">
+              {orders.length === 0 ? (
+                <div className="text-center py-12 text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 px-4">
+                  {t.noOrdersYet}
+                </div>
+              ) : (
+                orders.map((ord) => (
+                  <div key={ord.id} className="bg-stone-50 rounded-2xl p-4 border border-stone-200 space-y-1.5 text-xs">
+                    <div className="flex justify-between items-center">
+                      <span className="font-mono font-bold text-[#14532d]">{ord.order_ref}</span>
+                      <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        {ord.status}
+                      </span>
+                    </div>
+                    <div className="font-bold text-sm text-stone-900">{ord.buyer_name}</div>
+                    <div className="text-stone-600">
+                      {t.crops[ord.crop] || ord.crop} • {ord.quantity} {t.qtlUnit} ({ord.quality})
+                    </div>
+                    <div className="flex justify-between pt-2 border-t border-stone-200 font-bold">
+                      <span className="text-stone-600">
+                        {formatRupee(ord.agreed_price)}/{t.qtlUnit}
+                      </span>
+                      <span className="font-mono text-[#14532d]">{formatRupee(ord.net_payout)}</span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* EVALUATOR / TECHNICAL MODE DRAWER */}
       {techDrawerOpen && (
         <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end">
           <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-stone-200 overflow-y-auto">
-
-            {/* Drawer Header */}
             <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50 sticky top-0 z-10">
               <div className="flex items-center space-x-2.5">
                 <div className="p-2 bg-[#14532d] text-white rounded-lg">
                   <Scale className="w-4 h-4 text-emerald-300" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-stone-900">
-                    KisanSathi Engine: Technical Specifications
-                  </h3>
-                  <p className="text-xs text-stone-500">
-                    Algorithmic & Mathematical Grounding for Evaluation Panel
-                  </p>
+                  <h3 className="text-base font-bold text-stone-900">KisanSathi Engine: Technical Specifications</h3>
+                  <p className="text-xs text-stone-500">Algorithmic & Mathematical Grounding for Evaluation Panel</p>
                 </div>
               </div>
               <button
@@ -1555,31 +1713,28 @@ export default function App() {
               </button>
             </div>
 
-            {/* Drawer Content */}
             <div className="p-6 space-y-6 text-xs text-stone-700">
-
-              {/* 0. Real ML Validation Metrics Card */}
               <div className="bg-gradient-to-br from-emerald-900 to-[#14532d] text-white rounded-2xl p-4 shadow-sm border border-emerald-700">
                 <div className="flex justify-between items-center mb-2">
                   <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider">
                     ML Forecaster Validation Telemetry
                   </span>
                   <span className="bg-emerald-800 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-600">
-                    Live Trained
+                    Chronological 80/20 Split
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-3 mt-3">
                   <div className="bg-white/10 rounded-xl p-2.5 backdrop-blur-xs">
                     <span className="text-emerald-200 text-[10px] block font-medium">Model Validation MAPE:</span>
                     <span className="text-xl font-black font-mono text-white">
-                      {analysis?.model_metrics?.mape_pct || 2.55}%
+                      {analysis?.model_metrics?.mape_pct ?? '—'}%
                     </span>
-                    <span className="text-[9px] text-emerald-300 block">Mean Absolute % Error</span>
+                    <span className="text-[9px] text-emerald-300 block">Out-of-Sample Chronological Error</span>
                   </div>
                   <div className="bg-white/10 rounded-xl p-2.5 backdrop-blur-xs">
                     <span className="text-emerald-200 text-[10px] block font-medium">Validation RMSE:</span>
                     <span className="text-xl font-black font-mono text-white">
-                      ₹{analysis?.model_metrics?.rmse || 40.2}
+                      ₹{analysis?.model_metrics?.rmse ?? '—'}
                     </span>
                     <span className="text-[9px] text-emerald-300 block">Root Mean Squared Error</span>
                   </div>
@@ -1596,7 +1751,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* 1. Mathematical Objective */}
               <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
                 <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
                   1. Multi-Objective Decision Function
@@ -1605,20 +1759,16 @@ export default function App() {
                   argmax [ E(NR_i) - λ · σ_risk(i) ]
                 </p>
                 <p className="text-stone-600 text-[11px] mt-2">
-                  Where each option <code className="font-mono text-stone-800">i</code> computes Net Realization (NR):
+                  Where each option <code className="font-mono text-stone-800">i</code> computes Net Realization (Cash in Hand):
                 </p>
                 <div className="mt-2 space-y-1 font-mono text-[11px] text-stone-800 bg-white p-3 rounded-xl border border-stone-200">
-                  <div>NR = P × Q - C_transport - C_comm - L_spoil - R_risk</div>
+                  <div>NR = P × Q - C_transport - C_comm - L_spoil - C_hold</div>
                   <div className="text-stone-500 text-[10px] mt-1 font-sans">
-                    • C_transport = (dist_km × 2 × ₹18) + (₹150 if dist &gt; 25km) + (Q × ₹25)
-                  </div>
-                  <div className="text-stone-500 text-[10px] font-sans">
-                    • L_spoil = min(0.35, dist_km × transit_sensitivity × storage_multiplier)
+                    • σ_risk(i) scales with √t horizon (0.45 × volatility × √days) and is penalized via λ only once
                   </div>
                 </div>
               </div>
 
-              {/* 2. Live Risk Multiplier (Lambda) Telemetry */}
               <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
                 <div className="flex justify-between items-center mb-2">
                   <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider">
@@ -1628,59 +1778,28 @@ export default function App() {
                     λ = {liveLambda}
                   </span>
                 </div>
-                <p className="text-stone-600 text-[11px] leading-relaxed">
-                  Derived from farmer liquidity constraints and holding capacity:
-                </p>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] font-medium">
                   <div className="bg-white p-2.5 rounded-xl border border-stone-200">
                     <span className="text-stone-400 block text-[10px]">Cash Urgency:</span>
-                    <strong className="text-stone-800">{cashUrgency}</strong> (Base: {cashUrgency === 'Today / Urgent' ? '0.85' : cashUrgency === 'Within 3-4 Days' ? '0.55' : '0.25'})
+                    <strong className="text-stone-800">{cashUrgency}</strong>
                   </div>
                   <div className="bg-white p-2.5 rounded-xl border border-stone-200">
                     <span className="text-stone-400 block text-[10px]">Storage Condition:</span>
-                    <strong className="text-stone-800">{storage}</strong> (Adj: {storage === 'Cold Storage' ? '-0.15' : '+0.10'})
+                    <strong className="text-stone-800">{storage}</strong>
                   </div>
                 </div>
               </div>
 
-              {/* 3. Zero-Hallucination RAG Grounded Context */}
               <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
                 <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
                   3. Verified RAG Context (Non-Hallucinatory Payload)
                 </span>
-                <p className="text-stone-600 text-[11px] mb-2">
-                  The exact structured mathematical payload passed into the multilingual generator:
-                </p>
                 <div className="bg-stone-900 text-emerald-400 p-3 rounded-xl font-mono text-[10px] overflow-x-auto max-h-56">
-                  <pre className="whitespace-pre-wrap">
-                    {JSON.stringify(analysis?.rag_retrieved_context, null, 2)}
-                  </pre>
+                  <pre className="whitespace-pre-wrap">{JSON.stringify(analysis?.rag_retrieved_context, null, 2)}</pre>
                 </div>
               </div>
-
-              {/* 4. Active Bids in Memory */}
-              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
-                  4. Active Direct Buyer Bids in Memory ({seedInfo?.buyer_bids?.length || 0})
-                </span>
-                <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                  {(seedInfo?.buyer_bids || []).map((b, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-[11px] bg-white p-2 rounded-lg border border-stone-200">
-                      <div>
-                        <strong className="text-stone-800">{b.buyer_name}</strong>
-                        <span className="text-stone-400 ml-2">({b.pickup})</span>
-                      </div>
-                      <span className="font-mono font-bold text-emerald-800">
-                        {b.custom_price ? formatRupee(b.custom_price) : `${(b.price_premium_pct * 100).toFixed(0)}% Premium`}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
             </div>
 
-            {/* Drawer Footer */}
             <div className="p-4 border-t border-stone-200 bg-stone-50 mt-auto flex justify-end">
               <button
                 onClick={() => setTechDrawerOpen(false)}
@@ -1689,7 +1808,6 @@ export default function App() {
                 Close Technical Specs
               </button>
             </div>
-
           </div>
         </div>
       )}

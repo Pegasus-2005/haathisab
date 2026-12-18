@@ -125,11 +125,43 @@ class HybridForecaster:
         X_tab = np.array(X_tab, dtype=np.float32)
         y = np.array(y, dtype=np.float32)
 
-        # 1. Train Real Gradient Boosted Trees (HistGradientBoostingRegressor - native Cython GBDT)
+        # 1. Chronological 80/20 holdout split for honest validation RMSE & MAPE
+        val_count = max(4, int(round(len(y) * 0.2))) if len(y) >= 15 else 0
+        if val_count > 0:
+            X_seq_tr, X_seq_val = X_seq[:-val_count], X_seq[-val_count:]
+            X_tab_tr, X_tab_val = X_tab[:-val_count], X_tab[-val_count:]
+            y_tr, y_val = y[:-val_count], y[-val_count:]
+
+            val_gbdt = HistGradientBoostingRegressor(max_iter=60, max_depth=3, learning_rate=0.08, random_state=42)
+            val_gbdt.fit(X_tab_tr, y_tr)
+
+            torch.manual_seed(42)
+            val_lstm = PriceLSTM(input_size=2, hidden_size=24)
+            v_opt = torch.optim.Adam(val_lstm.parameters(), lr=0.02)
+            v_loss_fn = nn.MSELoss()
+            X_vtr_t = torch.tensor(X_seq_tr)
+            y_vtr_t = torch.tensor(y_tr).unsqueeze(1)
+            val_lstm.train()
+            for _ in range(90):
+                v_opt.zero_grad()
+                loss = v_loss_fn(val_lstm(X_vtr_t), y_vtr_t)
+                loss.backward()
+                v_opt.step()
+
+            val_lstm.eval()
+            with torch.no_grad():
+                v_lstm_preds = val_lstm(torch.tensor(X_seq_val)).squeeze(1).numpy()
+            v_gbdt_preds = val_gbdt.predict(X_tab_val)
+            v_ens = 0.5 * v_lstm_preds + 0.5 * v_gbdt_preds
+            actual_val = y_val * (p_max - p_min) + p_min
+            pred_val = v_ens * (p_max - p_min) + p_min
+            rmse = float(np.sqrt(np.mean((actual_val - pred_val) ** 2)))
+            mape = float(np.mean(np.abs((actual_val - pred_val) / np.maximum(actual_val, 1.0))) * 100)
+
+        # 2. Refit on full chronological series for forward 5-day forecasting
         self.xgb_model = HistGradientBoostingRegressor(max_iter=60, max_depth=3, learning_rate=0.08, random_state=42)
         self.xgb_model.fit(X_tab, y)
 
-        # 2. Train Real PyTorch LSTM
         torch.manual_seed(42)
         self.lstm_model = PriceLSTM(input_size=2, hidden_size=24)
         optimizer = torch.optim.Adam(self.lstm_model.parameters(), lr=0.02)
@@ -145,17 +177,16 @@ class HybridForecaster:
             loss.backward()
             optimizer.step()
 
-        # Compute real in-sample / validation error metrics
         self.lstm_model.eval()
-        with torch.no_grad():
-            lstm_preds = self.lstm_model(X_tensor).squeeze(1).numpy()
-        xgb_preds = self.xgb_model.predict(X_tab)
-        ensemble_norm = 0.5 * lstm_preds + 0.5 * xgb_preds
-
-        actual_rescaled = y * (p_max - p_min) + p_min
-        pred_rescaled = ensemble_norm * (p_max - p_min) + p_min
-        rmse = float(np.sqrt(np.mean((actual_rescaled - pred_rescaled) ** 2)))
-        mape = float(np.mean(np.abs((actual_rescaled - pred_rescaled) / np.maximum(actual_rescaled, 1.0))) * 100)
+        if val_count == 0:
+            with torch.no_grad():
+                lstm_preds = self.lstm_model(X_tensor).squeeze(1).numpy()
+            xgb_preds = self.xgb_model.predict(X_tab)
+            ensemble_norm = 0.5 * lstm_preds + 0.5 * xgb_preds
+            actual_rescaled = y * (p_max - p_min) + p_min
+            pred_rescaled = ensemble_norm * (p_max - p_min) + p_min
+            rmse = float(np.sqrt(np.mean((actual_rescaled - pred_rescaled) ** 2)))
+            mape = float(np.mean(np.abs((actual_rescaled - pred_rescaled) / np.maximum(actual_rescaled, 1.0))) * 100)
 
         self.p_min, self.p_max = float(p_min), float(p_max)
         self.a_norm_last = float(a_norm[-1])
@@ -190,8 +221,9 @@ class HybridForecaster:
             "architecture": "Ensemble (0.5 × PyTorch LSTM + 0.5 × HistGradientBoosting)"
         }
 
-    def predict_5_days(self, current_mandi_price: float, mandi_name: str):
-        mandi_bias = ((sum(ord(c) for c in mandi_name) % 7) - 3) * 0.003
+    def predict_5_days(self, current_mandi_price: float, mandi_name: str, momentum_pct: float = 0.0):
+        # Dampened real market momentum per day (replaces arbitrary string hash)
+        daily_mom = (float(momentum_pct) / 5.0) * 0.45
         raw_preds = []
 
         if HAS_ML_STACK and self.lstm_model is not None and self.xgb_model is not None:
@@ -206,12 +238,12 @@ class HybridForecaster:
                 tab_in = np.array([window[-self.seq_len:] + [self.a_norm_last, float(np.mean(window[-self.seq_len:]))]], dtype=np.float32)
                 p_xgb = float(self.xgb_model.predict(tab_in)[0])
 
-                next_norm = 0.5 * p_lstm + 0.5 * p_xgb + mandi_bias * (step + 1)
+                next_norm = 0.5 * p_lstm + 0.5 * p_xgb + daily_mom * (step + 1)
                 window.append(next_norm)
                 raw_preds.append(next_norm * (self.p_max - self.p_min) + self.p_min)
         else:
             for step in range(5):
-                adj_norm = self.base_raw_norm_steps[step] + mandi_bias * (step + 1)
+                adj_norm = self.base_raw_norm_steps[step] + daily_mom * (step + 1)
                 raw_preds.append(adj_norm * (self.p_max - self.p_min) + self.p_min)
 
         scale_factor = current_mandi_price / max(raw_preds[0], 1.0)
@@ -286,26 +318,43 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     mandi_list = []
     coord_keys = list(WB_MANDI_COORDS.keys())
     if real_markets and is_real:
+        all_real = []
         for idx, (m_name, m_data) in enumerate(real_markets.items()):
             ref = WB_MANDI_COORDS[coord_keys[idx % len(coord_keys)]]
             m_lat, m_lon = resolve_market_coords(m_name, ref, idx)
-            mandi_list.append({
+            dist = haversine_km(farmer_coords["lat"], farmer_coords["lon"], m_lat, m_lon)
+            all_real.append({
                 "name": m_name,
                 "lat": m_lat,
                 "lon": m_lon,
+                "distance_km": dist,
                 "commission_pct": ref["commission_pct"],
                 "price": round(m_data["latest_price"], 0),
-                "volatility": m_data["volatility"]
+                "volatility": m_data["volatility"],
+                "momentum_pct": m_data.get("momentum_pct", 0.0),
             })
+        # Select 4 nearest real APMC mandis + 1 highest-paying benchmark mandi (for Headline Price Trap check)
+        nearest_sorted = sorted(all_real, key=lambda x: x["distance_km"])
+        selected = nearest_sorted[:4]
+        selected_names = {m["name"] for m in selected}
+        highest_benchmark = max(all_real, key=lambda x: x["price"])
+        if highest_benchmark["name"] not in selected_names:
+            selected.append(highest_benchmark)
+        elif len(nearest_sorted) > 4:
+            selected.append(nearest_sorted[4])
+        mandi_list = selected
     else:
         for m_name, ref in WB_MANDI_COORDS.items():
+            dist = haversine_km(farmer_coords["lat"], farmer_coords["lon"], ref["lat"], ref["lon"])
             mandi_list.append({
                 "name": m_name,
                 "lat": ref["lat"],
                 "lon": ref["lon"],
+                "distance_km": dist,
                 "commission_pct": ref["commission_pct"],
                 "price": DEFAULT_CROP_PRICES.get(crop, DEFAULT_CROP_PRICES["Tomato"])[m_name],
-                "volatility": 0.14 if "Koley" in m_name else 0.06
+                "volatility": 0.14 if "Koley" in m_name else 0.06,
+                "momentum_pct": 0.0,
             })
 
     options = []
@@ -314,19 +363,20 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
 
     for m in mandi_list:
         mandi_name = m["name"]
-        dist_km = haversine_km(farmer_coords["lat"], farmer_coords["lon"], m["lat"], m["lon"])
+        dist_km = m["distance_km"]
         current_price = round(m["price"] * q_adj["price_mult"], 0)
-        f_curve = forecaster.predict_5_days(current_price, mandi_name)
+        f_curve = forecaster.predict_5_days(current_price, mandi_name, m.get("momentum_pct", 0.0))
         forecast_series[mandi_name] = [{"day": "Today", "price": current_price}] + f_curve
 
-        # Option A: SELL NOW
+        # Option A: SELL NOW (Net Realization = Cash in Hand; risk penalized via lambda in objective)
         rev_now = current_price * quantity
         transport_now = round((dist_km * 2 * 18) + (150 if dist_km > 25 else 0) + (quantity * 25), 0)
         comm_now = round(rev_now * m["commission_pct"], 0)
         spoil_pct_now = min(0.35, (dist_km * crop_info["transit_sensitivity"]) * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"])
         spoil_now = round(rev_now * spoil_pct_now, 0)
-        risk_now = round(rev_now * m["volatility"] * 0.35, 0)
-        nr_now = round(rev_now - transport_now - comm_now - spoil_now - risk_now, 0)
+        holding_now = 0.0
+        risk_now = round(rev_now * m["volatility"] * 0.45, 0)
+        nr_now = round(rev_now - transport_now - comm_now - spoil_now - holding_now, 0)
         score_now = round(nr_now - (lambda_val * risk_now), 0)
 
         mandi_locations.append({
@@ -351,20 +401,22 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "transport_cost": transport_now,
             "commission_cost": comm_now,
             "spoilage_loss": spoil_now,
+            "holding_cost": holding_now,
             "uncertainty_risk": risk_now,
             "net_realization": nr_now,
             "risk_adjusted_score": score_now
         })
 
-        # Option B: WAIT 3 DAYS (Using Day +3 output from trained ML ensemble)
+        # Option B: WAIT 3 DAYS (Using Day +3 output from trained ML ensemble + sqrt(3) horizon risk)
         price_day3 = f_curve[2]["price"]
         rev_wait = price_day3 * quantity
         comm_wait = round(rev_wait * m["commission_pct"], 0)
         hold_spoil_rate = crop_info["spoilage_rate_per_day"] * 3 * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"]
         spoil_pct_wait = min(0.50, hold_spoil_rate + (dist_km * crop_info["transit_sensitivity"] * q_adj["spoilage_mult"]))
         spoil_wait = round(rev_wait * spoil_pct_wait, 0)
-        risk_wait = round(rev_wait * m["volatility"] * 1.15, 0)
-        nr_wait = round(rev_wait - transport_now - comm_wait - spoil_wait - risk_wait, 0)
+        holding_wait = round(quantity * 3.0 * 3, 0) if storage == "Cold Storage" else 0.0
+        risk_wait = round(rev_wait * m["volatility"] * 0.45 * math.sqrt(3), 0)
+        nr_wait = round(rev_wait - transport_now - comm_wait - spoil_wait - holding_wait, 0)
         score_wait = round(nr_wait - (lambda_val * risk_wait), 0)
 
         options.append({
@@ -379,13 +431,15 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "transport_cost": transport_now,
             "commission_cost": comm_wait,
             "spoilage_loss": spoil_wait,
+            "holding_cost": holding_wait,
             "uncertainty_risk": risk_wait,
             "net_realization": nr_wait,
             "risk_adjusted_score": score_wait
         })
 
-    # Evaluate Direct Buyer Bids
-    avg_mandi_price = sum(round(m["price"] * q_adj["price_mult"], 0) for m in mandi_list) / max(len(mandi_list), 1)
+    # Evaluate Direct Buyer Bids (against local 4-mandi average)
+    local_pool = mandi_list[:4] if len(mandi_list) >= 4 else mandi_list
+    avg_mandi_price = sum(round(m["price"] * q_adj["price_mult"], 0) for m in local_pool) / max(len(local_pool), 1)
     for bid in buyer_bids:
         bid_price = bid.get("custom_price") or round(avg_mandi_price * (1 + bid["price_premium_pct"]), 0)
         rev_bid = bid_price * quantity
@@ -396,8 +450,9 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         transport_bid = round(dist_bid * 2 * 18, 0)
         comm_bid = round(rev_bid * bid["commission_pct"], 0)
         spoil_bid = round(rev_bid * 0.005 * q_adj["spoilage_mult"], 0)
+        holding_bid = 0.0
         risk_bid = round(rev_bid * 0.015, 0)
-        nr_bid = round(rev_bid - transport_bid - comm_bid - spoil_bid - risk_bid, 0)
+        nr_bid = round(rev_bid - transport_bid - comm_bid - spoil_bid - holding_bid, 0)
         score_bid = round(nr_bid - (lambda_val * risk_bid), 0)
 
         options.append({
@@ -417,6 +472,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "transport_cost": transport_bid,
             "commission_cost": comm_bid,
             "spoilage_loss": spoil_bid,
+            "holding_cost": holding_bid,
             "uncertainty_risk": risk_bid,
             "net_realization": nr_bid,
             "risk_adjusted_score": score_bid
@@ -430,22 +486,49 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     explanations = {
         "en": (
             f"Recommended Strategy: {winner['strategy_tag']} via {winner['option_name']}. "
-            f"While {highest_raw['option_name']} lists a headline price of ₹{highest_raw['listed_price']}/qtl, "
-            f"hidden transport (₹{highest_raw['transport_cost']}), commission (₹{highest_raw['commission_cost']}), "
-            f"and spoilage/risk losses (₹{highest_raw['spoilage_loss'] + highest_raw['uncertainty_risk']}) reduce actual take-home pay to ₹{highest_raw['net_realization']}. "
-            f"Our trained ML forecast ({forecaster.metrics.get('architecture')}) from {forecaster.parsed['source']} shows your best option nets ₹{winner['net_realization']}—putting ₹{max(0, savings_vs_raw)} more actual cash in your pocket."
+            f"While {highest_raw['option_name']} lists a headline price of ₹{int(highest_raw['listed_price']):,}/qtl, "
+            f"hidden transport (₹{int(highest_raw['transport_cost']):,}), commission (₹{int(highest_raw['commission_cost']):,}), "
+            f"and spoilage losses (₹{int(highest_raw['spoilage_loss']):,}) reduce actual take-home pay to ₹{int(highest_raw['net_realization']):,}. "
+            f"Our trained ML forecast shows your best option nets ₹{int(winner['net_realization']):,}—putting ₹{max(0, int(savings_vs_raw)):,} more actual cash in your pocket."
         ),
         "hi": (
             f"सुझाई गई रणनीति: {winner['option_name']} के माध्यम से {winner['strategy_tag']}। "
-            f"हालांकि {highest_raw['option_name']} में ₹{highest_raw['listed_price']}/क्विंटल का ऊंचा भाव दिख रहा है, "
-            f"लेकिन परिवहन (₹{highest_raw['transport_cost']}), कमीशन (₹{highest_raw['commission_cost']}) और फसल खराब होने के जोखिम के बाद आपका शुद्ध मुनाफा केवल ₹{highest_raw['net_realization']} रह जाता है। "
-            f"हमारे {forecaster.parsed['source']} से प्रशिक्षित मॉडल के अनुसार आपको ₹{winner['net_realization']} की वास्तविक शुद्ध कमाई होगी।"
+            f"हालांकि {highest_raw['option_name']} में ₹{int(highest_raw['listed_price']):,}/क्विंटल का ऊंचा भाव दिख रहा है, "
+            f"लेकिन परिवहन (₹{int(highest_raw['transport_cost']):,}), कमीशन (₹{int(highest_raw['commission_cost']):,}) और फसल खराब होने के नुकसान के बाद आपका शुद्ध मुनाफा केवल ₹{int(highest_raw['net_realization']):,} रह जाता है। "
+            f"हमारे विश्लेषण के अनुसार आपको ₹{int(winner['net_realization']):,} की वास्तविक शुद्ध कमाई होगी।"
         ),
         "bn": (
             f"প্রস্তাবিত কৌশল: {winner['option_name']}-এর মাধ্যমে {winner['strategy_tag']}। "
-            f"যদিও {highest_raw['option_name']}-এ প্রতি কুইন্টাল ₹{highest_raw['listed_price']} দর দেখাচ্ছে, "
-            f"পরিবহন খরচ (₹{highest_raw['transport_cost']}), কমিশন (₹{highest_raw['commission_cost']}) এবং পচনশীলতার ঝুঁকি বাদ দিলে প্রকৃত লাভ দাঁড়ায় মাত্র ₹{highest_raw['net_realization']}। "
-            f"আমাদের {forecaster.parsed['source']} থেকে প্রশিক্ষিত মডেল অনুযায়ী আপনার হাতে প্রকৃত লাভ থাকবে ₹{winner['net_realization']}।"
+            f"যদিও {highest_raw['option_name']}-এ প্রতি কুইন্টাল ₹{int(highest_raw['listed_price']):,} দর দেখাচ্ছে, "
+            f"পরিবহন খরচ (₹{int(highest_raw['transport_cost']):,}), কমিশন (₹{int(highest_raw['commission_cost']):,}) এবং পচনের ক্ষতি বাদ দিলে প্রকৃত আয় দাঁড়ায় মাত্র ₹{int(highest_raw['net_realization']):,}। "
+            f"আমাদের বিশ্লেষণ অনুযায়ী আপনার হাতে প্রকৃত নগদ থাকবে ₹{int(winner['net_realization']):,}।"
+        )
+    }
+
+    w_clean_name = winner["option_name"].replace("Direct Buyer: ", "").replace(" (Sell Today)", "").replace(" (Wait 3 Days)", "")
+    trap_clean_name = highest_raw["option_name"].replace("Direct Buyer: ", "").replace(" (Sell Today)", "").replace(" (Wait 3 Days)", "")
+    crop_hi = {"Tomato": "टमाटर", "Potato": "आलू", "Onion": "प्याज", "Paddy": "धान"}.get(crop, crop)
+    crop_bn = {"Tomato": "টমেটো", "Potato": "আলু", "Onion": "পেঁয়াজ", "Paddy": "ধান"}.get(crop, crop)
+    extra_cash = max(0, int(savings_vs_raw))
+
+    voice_scripts = {
+        "en": (
+            f"Namaste! For your {int(quantity)} quintals of {crop}, the best option is {w_clean_name}. "
+            f"After deducting all transport and mandi fees, you will receive {int(winner['net_realization'])} rupees in hand. "
+            f"Even though {trap_clean_name} quotes {int(highest_raw['listed_price'])} rupees per quintal, heavy travel and spoilage costs leave only {int(highest_raw['net_realization'])} rupees there. "
+            f"So choosing {w_clean_name} saves you {extra_cash} extra rupees."
+        ),
+        "hi": (
+            f"नमस्ते किसान भाई! आपकी {int(quantity)} क्विंटल {crop_hi} की फसल के लिए सबसे बेहतर विकल्प {w_clean_name} है। "
+            f"गाड़ी भाड़ा, मंडी शुल्क और नुकसान घटाने के बाद आपके हाथ में पूरे {int(winner['net_realization'])} रुपये आएंगे। "
+            f"भले ही {trap_clean_name} में {int(highest_raw['listed_price'])} रुपये प्रति क्विंटल का भाव दिख रहा है, लेकिन वहां आने-जाने और फसल खराब होने के खर्च के बाद केवल {int(highest_raw['net_realization'])} रुपये ही बचते हैं। "
+            f"इस सलाह से आपको {extra_cash} रुपये का अतिरिक्त फायदा होगा।"
+        ),
+        "bn": (
+            f"নমস্কার কৃষক বন্ধু! আপনার {int(quantity)} কুইন্টাল {crop_bn} ফসলের জন্য সবচেয়ে লাভজনক বিকল্প হলো {w_clean_name}। "
+            f"গাড়ি ভাড়া, আড়তদারের কমিশন ও ক্ষতির হিসাব বাদ দিয়ে আপনার হাতে নগদ থাকবে {int(winner['net_realization'])} টাকা। "
+            f"যদিও {trap_clean_name}-এ প্রতি কুইন্টাল {int(highest_raw['listed_price'])} টাকা দর দেখাচ্ছে, কিন্তু যাতায়াত ও পচনের খরচ বাদ দিলে সেখানে মাত্র {int(highest_raw['net_realization'])} টাকা পাওয়া যাবে। "
+            f"তাই এই সিদ্ধান্তে আপনার {extra_cash} টাকা বেশি লাভ হবে।"
         )
     }
 
@@ -474,6 +557,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         "ranked_options": options,
         "forecast_series": forecast_series,
         "rag_explanations": explanations,
+        "voice_scripts": voice_scripts,
         "rag_retrieved_context": {
             "ml_forecaster_telemetry": forecaster.metrics,
             "dataset_origin": forecaster.parsed["source"],

@@ -2,13 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MapPin, Navigation } from 'lucide-react';
+import { TRANSLATIONS } from '../i18n/translations.js';
 
 const formatRupee = (val) => {
   if (val === undefined || val === null || isNaN(val)) return '₹0';
   return '₹' + Math.round(val).toLocaleString('en-IN');
 };
 
-export default function RouteMap({ analysis, crop, quantity, quality }) {
+export default function RouteMap({ analysis, crop, quantity, quality, lang = 'bn', t: tProp }) {
+  const t = tProp || TRANSLATIONS[lang] || TRANSLATIONS.en;
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
 
@@ -16,7 +18,6 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
     const container = mapContainerRef.current;
     if (!container || !analysis?.farmer_coords) return;
 
-    // Clean up previous map instance for React 18 StrictMode safety
     if (mapInstanceRef.current) {
       mapInstanceRef.current.remove();
       mapInstanceRef.current = null;
@@ -31,18 +32,17 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
       center: [farmer.lat, farmer.lon],
       zoom: 9,
       scrollWheelZoom: false,
-      attributionControl: true
+      attributionControl: true,
     });
     mapInstanceRef.current = map;
 
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 18
+      maxZoom: 18,
     }).addTo(map);
 
     const boundsPoints = [[farmer.lat, farmer.lon]];
 
-    // Helper to build custom divIcon pins
     const createPin = (bgColor, borderColor, labelText, pulse = false) =>
       L.divIcon({
         className: 'ks-custom-pin',
@@ -53,26 +53,26 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
           </div>
         `,
         iconSize: [16, 16],
-        iconAnchor: [8, 8]
+        iconAnchor: [8, 8],
       });
 
-    // 1. Farmer Cluster Marker
     const isFarmGateWin = winner?.type === 'REVERSE_AUCTION' && (winner?.distance_km ?? 0) === 0;
     const farmerMarker = L.marker([farmer.lat, farmer.lon], {
-      icon: createPin('#14532d', '#ffffff', 'Farm Cluster', isFarmGateWin),
-      zIndexOffset: 500
+      icon: createPin('#14532d', '#ffffff', t.mapFarmCluster, isFarmGateWin),
+      zIndexOffset: 500,
     }).addTo(map);
 
+    const cropName = t.crops?.[crop] || crop;
+    const clusterName = t.clusters?.[farmer.name] || farmer.name;
     farmerMarker.bindTooltip(
       `<div style="font-family:sans-serif;font-size:11px;line-height:1.4;">
-        <strong>${farmer.name}</strong><br/>
-        Harvest: ${quantity} qtl ${crop} (${quality})<br/>
-        ${isFarmGateWin ? '<span style="color:#047857;font-weight:700;">★ Winning Farm-Gate Direct Pickup (0 km)</span>' : 'Origin Cluster'}
+        <strong>${clusterName}</strong><br/>
+        ${quantity} ${t.qtlUnit} ${cropName} (${quality})<br/>
+        ${isFarmGateWin ? `<span style="color:#047857;font-weight:700;">★ ${t.mapFarmGateWin}</span>` : t.mapOriginCluster}
       </div>`,
       { direction: 'top', offset: [0, -8] }
     );
 
-    // 2. Plot All Evaluated Mandis
     const winnerNameBase = winner?.option_name?.replace(' (Sell Today)', '').replace(' (Wait 3 Days)', '');
     const trapNameBase = trap?.option_name?.replace(' (Sell Today)', '').replace(' (Wait 3 Days)', '');
 
@@ -83,20 +83,18 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
       boundsPoints.push([m.lat, m.lon]);
 
       if (isWinnerMandi) {
-        // Highlighted emerald route line
         L.polyline(
           [
             [farmer.lat, farmer.lon],
-            [m.lat, m.lon]
+            [m.lat, m.lon],
           ],
           { color: '#059669', weight: 4, opacity: 0.9 }
         ).addTo(map);
       } else if (isTrapMandi) {
-        // Dashed red/amber route line for Headline Price Trap
         L.polyline(
           [
             [farmer.lat, farmer.lon],
-            [m.lat, m.lon]
+            [m.lat, m.lon],
           ],
           { color: '#dc2626', weight: 3, dashArray: '8, 8', opacity: 0.85 }
         ).addTo(map);
@@ -106,7 +104,7 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
       const label = isWinnerMandi ? `★ ${m.name}` : isTrapMandi ? `⚠ ${m.name}` : '';
       const marker = L.marker([m.lat, m.lon], {
         icon: createPin(pinColor, '#ffffff', label, isWinnerMandi),
-        zIndexOffset: isWinnerMandi ? 400 : isTrapMandi ? 300 : 100
+        zIndexOffset: isWinnerMandi ? 400 : isTrapMandi ? 300 : 100,
       }).addTo(map);
 
       const displayListed = isWinnerMandi ? winner.listed_price : isTrapMandi ? trap.listed_price : m.listed_price;
@@ -115,39 +113,38 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
 
       marker.bindTooltip(
         `<div style="font-family:sans-serif;font-size:11px;line-height:1.45;">
-          <strong>${m.name}</strong>${isWinnerMandi ? ' <span style="color:#059669;">(Recommended)</span>' : isTrapMandi ? ' <span style="color:#dc2626;">(Headline Trap)</span>' : ''}<br/>
-          Distance: <b>${m.distance_km} km</b><br/>
-          Listed Rate: <b>${formatRupee(displayListed)}/qtl</b><br/>
-          Transport Cost: <b>${formatRupee(displayTransport)}</b><br/>
-          Net Cash in Hand: <b style="color:#14532d;">${formatRupee(displayNet)}</b>
+          <strong>${m.name}</strong>${isWinnerMandi ? ` <span style="color:#059669;">(${t.mapRecommended})</span>` : isTrapMandi ? ` <span style="color:#dc2626;">(${t.mapHeadlineTrap})</span>` : ''}<br/>
+          ${t.mapDistance}: <b>${m.distance_km} km</b><br/>
+          ${t.mapListedRate}: <b>${formatRupee(displayListed)}/${t.qtlUnit}</b><br/>
+          ${t.mapTransport}: <b>${formatRupee(displayTransport)}</b><br/>
+          ${t.mapNetCash}: <b style="color:#14532d;">${formatRupee(displayNet)}</b>
         </div>`,
         { direction: 'top', offset: [0, -8] }
       );
     });
 
-    // 3. Plot Collection Hub Direct Buyer if Winner or Trap is Collection Hub (>0 km)
     if (winner?.type === 'REVERSE_AUCTION' && winner.distance_km > 0 && winner.lat && winner.lon) {
       boundsPoints.push([winner.lat, winner.lon]);
       L.polyline(
         [
           [farmer.lat, farmer.lon],
-          [winner.lat, winner.lon]
+          [winner.lat, winner.lon],
         ],
         { color: '#059669', weight: 4, opacity: 0.9 }
       ).addTo(map);
 
       L.marker([winner.lat, winner.lon], {
         icon: createPin('#059669', '#ffffff', `★ ${winner.option_name}`, true),
-        zIndexOffset: 450
+        zIndexOffset: 450,
       })
         .addTo(map)
         .bindTooltip(
           `<div style="font-family:sans-serif;font-size:11px;line-height:1.45;">
-            <strong>${winner.option_name}</strong> (Recommended)<br/>
-            Distance: <b>${winner.distance_km} km</b><br/>
-            Offer Rate: <b>${formatRupee(winner.listed_price)}/qtl</b><br/>
-            Transport Cost: <b>${formatRupee(winner.transport_cost)}</b><br/>
-            Net Cash in Hand: <b style="color:#14532d;">${formatRupee(winner.net_realization)}</b>
+            <strong>${winner.option_name}</strong> (${t.mapRecommended})<br/>
+            ${t.mapDistance}: <b>${winner.distance_km} km</b><br/>
+            ${t.mapListedRate}: <b>${formatRupee(winner.listed_price)}/${t.qtlUnit}</b><br/>
+            ${t.mapTransport}: <b>${formatRupee(winner.transport_cost)}</b><br/>
+            ${t.mapNetCash}: <b style="color:#14532d;">${formatRupee(winner.net_realization)}</b>
           </div>`,
           { direction: 'top', offset: [0, -8] }
         );
@@ -165,7 +162,7 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
         mapInstanceRef.current = null;
       }
     };
-  }, [analysis, crop, quantity, quality]);
+  }, [analysis, crop, quantity, quality, lang, t]);
 
   if (!analysis?.farmer_coords) return null;
 
@@ -175,27 +172,23 @@ export default function RouteMap({ analysis, crop, quantity, quality }) {
         <div>
           <div className="flex items-center space-x-2">
             <Navigation className="w-5 h-5 text-[#14532d]" />
-            <h3 className="text-base font-bold text-stone-900">
-              West Bengal Mandi & Logistics Route Map
-            </h3>
+            <h3 className="text-base font-bold text-stone-900">{t.mapTitle}</h3>
           </div>
-          <p className="text-xs text-stone-500 mt-0.5">
-            Interactive geospatial view comparing your farm cluster against regional APMC mandis and direct buyer pickup routes.
-          </p>
+          <p className="text-xs text-stone-500 mt-0.5">{t.mapSub}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-stone-600">
           <span className="flex items-center gap-1.5">
             <span className="w-3 h-1 rounded bg-emerald-600 inline-block"></span>
-            Winning Route
+            {t.mapLegendWin}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="w-3 h-0.5 border-t-2 border-dashed border-rose-600 inline-block"></span>
-            Price Trap Mandi
+            {t.mapLegendTrap}
           </span>
           <span className="flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-[#14532d]" />
-            Other APMC Mandis
+            {t.mapLegendOther}
           </span>
         </div>
       </div>
