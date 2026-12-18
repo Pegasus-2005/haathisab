@@ -563,6 +563,10 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     highest_raw = max(options, key=lambda x: x["listed_price"])
     savings_vs_raw = round(winner["net_realization"] - highest_raw["net_realization"], 0)
 
+    best_mandi_nr = max((o["net_realization"] for o in options if o["type"] in ("MANDI_NOW", "MANDI_WAIT")), default=0.0)
+    fg_spoil_rate = 0.005 * q_adj["spoilage_mult"]
+    farm_gate_floor_price = math.ceil(best_mandi_nr / max(quantity * (1.0 - fg_spoil_rate), 1.0))
+
     w_speech_en = transliterate_place_for_speech(winner["option_name"], "en")
     trap_speech_en = transliterate_place_for_speech(highest_raw["option_name"], "en")
     w_speech_hi = transliterate_place_for_speech(winner["option_name"], "hi")
@@ -648,6 +652,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         "winner": winner,
         "highest_raw_option": highest_raw,
         "net_gain_over_raw": savings_vs_raw,
+        "farm_gate_floor_price": farm_gate_floor_price,
         "ranked_options": options,
         "forecast_series": forecast_series,
         "rag_explanations": explanations,

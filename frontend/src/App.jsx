@@ -20,7 +20,11 @@ import {
   User,
   ClipboardList,
   Loader2,
-  Share2
+  Share2,
+  MapPin,
+  Printer,
+  Sparkles,
+  SlidersHorizontal
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -728,7 +732,7 @@ export default function App() {
       <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 flex-1 w-full space-y-5 sm:space-y-6">
 
         {/* STEP 1: MY HARVEST DETAILS */}
-        <section className="bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
+        <section id="sec-harvest" className="scroll-mt-28 sm:scroll-mt-20 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 mb-5 border-b border-stone-100 gap-2">
             <div>
               <div className="flex items-center space-x-2">
@@ -743,10 +747,10 @@ export default function App() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
 
-            {/* Crop Selector Pills */}
-            <div className="lg:col-span-1 space-y-1.5">
+            {/* Crop Selector Pills (4-across app tiles on mobile, 2x2 on tablet/desktop) */}
+            <div className="md:col-span-2 lg:col-span-1 space-y-1.5">
               <label className="block text-xs font-bold text-stone-600 uppercase tracking-wider">{t.cropLabel}</label>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-4 md:grid-cols-2 gap-1.5">
                 {[
                   { name: 'Tomato', icon: '🍅' },
                   { name: 'Potato', icon: '🥔' },
@@ -760,14 +764,14 @@ export default function App() {
                       setCrop(item.name);
                       runAnalysis(item.name, quantity, location, storage, cashUrgency, quality);
                     }}
-                    className={`px-2 py-2 rounded-xl text-xs font-bold border transition flex items-center justify-center space-x-1.5 ${
+                    className={`px-1.5 py-2.5 md:py-2 rounded-xl text-xs font-bold border transition flex flex-col md:flex-row items-center justify-center gap-0.5 md:gap-1.5 min-h-[58px] md:min-h-[42px] touch-manipulation active:scale-[0.98] ${
                       crop === item.name
                         ? 'bg-[#14532d] text-white border-[#14532d] shadow-sm'
                         : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
                     }`}
                   >
-                    <span>{item.icon}</span>
-                    <span>{t.crops[item.name] || item.name}</span>
+                    <span className="text-base md:text-xs">{item.icon}</span>
+                    <span className="text-[11px] md:text-xs leading-tight">{t.crops[item.name] || item.name}</span>
                   </button>
                 ))}
               </div>
@@ -940,7 +944,7 @@ export default function App() {
 
         {/* STEP 2: PRIMARY RECOMMENDATION CARD */}
         {analysis && (
-          <section className="bg-white rounded-3xl p-4 sm:p-7 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-emerald-700/40 relative overflow-hidden">
+          <section id="sec-advice" className="scroll-mt-28 sm:scroll-mt-20 bg-white rounded-3xl p-4 sm:p-7 shadow-[0_2px_8px_rgba(0,0,0,0.06)] border border-emerald-700/40 relative overflow-hidden">
             <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#14532d] via-emerald-600 to-[#14532d]"></div>
 
             <div className="flex flex-col lg:flex-row lg:items-center justify-between pb-5 sm:pb-6 border-b border-stone-100 gap-4">
@@ -1138,10 +1142,10 @@ export default function App() {
 
         {/* STEP 3: TRANSPARENT COST RECEIPT & 5-DAY PRICE TREND */}
         {analysis && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 sm:gap-6">
 
             {/* Left Card: Passbook Cost Breakdown Receipt */}
-            <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
+            <div className="md:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between pb-3 mb-4 border-b border-stone-100 gap-2">
                   <div className="flex items-center space-x-2">
@@ -1241,7 +1245,7 @@ export default function App() {
             </div>
 
             {/* Right Card: 5-Day Mandi Price Outlook Line Chart */}
-            <div className="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
+            <div className="md:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between pb-3 mb-2 border-b border-stone-100">
                   <div className="flex items-center space-x-2">
@@ -1305,12 +1309,14 @@ export default function App() {
 
         {/* INTERACTIVE WEST BENGAL ROUTE MAP */}
         {analysis && (
-          <RouteMap analysis={analysis} crop={crop} quantity={quantity} quality={quality} lang={lang} t={t} />
+          <div id="sec-map" className="scroll-mt-28 sm:scroll-mt-20">
+            <RouteMap analysis={analysis} crop={crop} quantity={quantity} quality={quality} lang={lang} t={t} />
+          </div>
         )}
 
         {/* STEP 4: COMPARE ALL MANDIS & DIRECT BUYER OFFERS */}
         {analysis?.ranked_options && (
-          <section className="bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 space-y-5">
+          <section id="sec-offers" className="scroll-mt-28 sm:scroll-mt-20 bg-white rounded-2xl p-4 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-stone-200/90 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-stone-100 gap-3">
               <div>
                 <div className="flex items-center space-x-2">
@@ -1342,6 +1348,18 @@ export default function App() {
                 ))}
               </div>
             </div>
+
+            {analysis.farm_gate_floor_price > 0 && (
+              <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-3.5 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="text-xs">
+                  <span className="font-bold text-amber-900">{t.floorPriceTitle}</span>{' '}
+                  <span className="text-amber-800">{t.floorPriceHint}</span>
+                </div>
+                <span className="self-start sm:self-auto bg-white border border-amber-300 text-[#14532d] font-mono font-black text-sm px-3 py-1 rounded-xl shadow-xs whitespace-nowrap">
+                  {formatRupee(analysis.farm_gate_floor_price)} / {t.qtlUnit}
+                </span>
+              </div>
+            )}
 
             {negotiationFeedback && (
               <div className={`px-4 py-3 rounded-xl border text-xs font-semibold flex items-center justify-between ${
@@ -1623,7 +1641,7 @@ export default function App() {
       </main>
 
       {/* FOOTER */}
-      <footer className="mt-auto border-t border-stone-200/80 bg-white py-5 sm:py-6">
+      <footer className="mt-auto border-t border-stone-200/80 bg-white pt-5 pb-24 lg:py-6">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-3 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
             <Wheat className="w-4 h-4 text-[#14532d] flex-shrink-0" />
@@ -1641,10 +1659,46 @@ export default function App() {
         </div>
       </footer>
 
-      {/* DEAL CONFIRMATION RECEIPT MODAL */}
+      {/* MOBILE & TABLET THUMB-ZONE BOTTOM NAVIGATION BAR */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 shadow-[0_-4px_16px_rgba(0,0,0,0.06)]">
+        <div className="grid grid-cols-5 h-16 max-w-2xl mx-auto">
+          <a href="#sec-harvest" className="flex flex-col items-center justify-center gap-0.5 text-stone-600 hover:text-[#14532d] active:bg-stone-100 touch-manipulation">
+            <SlidersHorizontal className="w-4 h-4" />
+            <span className="text-[10px] font-bold">{t.navHarvest}</span>
+          </a>
+          <a href="#sec-advice" className="flex flex-col items-center justify-center gap-0.5 text-stone-600 hover:text-[#14532d] active:bg-stone-100 touch-manipulation">
+            <Sparkles className="w-4 h-4" />
+            <span className="text-[10px] font-bold">{t.navAdvice}</span>
+          </a>
+          <a href="#sec-map" className="flex flex-col items-center justify-center gap-0.5 text-stone-600 hover:text-[#14532d] active:bg-stone-100 touch-manipulation">
+            <MapPin className="w-4 h-4" />
+            <span className="text-[10px] font-bold">{t.navMap}</span>
+          </a>
+          <a href="#sec-offers" className="flex flex-col items-center justify-center gap-0.5 text-stone-600 hover:text-[#14532d] active:bg-stone-100 touch-manipulation">
+            <ShoppingBag className="w-4 h-4" />
+            <span className="text-[10px] font-bold">{t.navOffers}</span>
+          </a>
+          <button
+            type="button"
+            onClick={() => setOrdersDrawerOpen(true)}
+            className="relative flex flex-col items-center justify-center gap-0.5 text-stone-600 hover:text-[#14532d] active:bg-stone-100 touch-manipulation"
+          >
+            <ClipboardList className="w-4 h-4" />
+            <span className="text-[10px] font-bold">{t.navOrders}</span>
+            {orders.length > 0 && (
+              <span className="absolute top-2 right-4 bg-[#14532d] text-white text-[9px] font-black px-1.5 rounded-full">
+                {orders.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </nav>
+
+      {/* DEAL CONFIRMATION RECEIPT MODAL (Bottom Sheet on Mobile) */}
       {acceptedDeal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-emerald-200 space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-emerald-200 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="w-10 h-1 bg-stone-300 rounded-full mx-auto sm:hidden" />
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
               <div className="flex items-center space-x-2.5">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-[#14532d] flex items-center justify-center">
@@ -1707,6 +1761,14 @@ export default function App() {
                 <Share2 className="w-3.5 h-3.5" />
                 <span>{t.shareWhatsApp}</span>
               </a>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="flex-1 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 font-bold py-2.5 rounded-xl text-xs transition flex items-center justify-center space-x-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t.printReceipt}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setAcceptedDeal(null)}
