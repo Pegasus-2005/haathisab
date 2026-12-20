@@ -76,7 +76,7 @@ export default function App() {
   const [cashUrgency, setCashUrgency] = useState('Today / Urgent');
   const [sharedTransport, setSharedTransport] = useState(false);
 
-  // Active Advisory Result, Orders, Alerts, Schemes & PWA Install
+  const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [analysis, setAnalysis] = useState(null);
   const [orders, setOrders] = useState([]);
   const [alerts, setAlerts] = useState([]);
@@ -326,8 +326,25 @@ export default function App() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       setAnalysis(data);
+      setIsOfflineCache(false);
+      try {
+        localStorage.setItem('ks_last_analysis', JSON.stringify(data));
+      } catch {
+        // ignore storage quota
+      }
     } catch (err) {
       console.error('Analysis failed:', err);
+      try {
+        const cached = localStorage.getItem('ks_last_analysis');
+        if (cached) {
+          setAnalysis(JSON.parse(cached));
+          setIsOfflineCache(true);
+          setErrorMsg(null);
+          return;
+        }
+      } catch {
+        // ignore parse errors
+      }
       setErrorMsg(t.analysisError);
     } finally {
       setAnalyzing(false);
@@ -633,6 +650,32 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#fafaf9] text-stone-800 flex flex-col font-sans selection:bg-emerald-100 selection:text-emerald-900 overflow-x-hidden">
 
+      {/* PUBLIC-SERVICE TOP UTILITY STRIP */}
+      <div className="bg-[#14532d] text-emerald-50 text-[11px] border-b border-emerald-900/60">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-1.5 flex items-center justify-between gap-2">
+          <span className="font-semibold truncate">{t.publicServiceStrip}</span>
+          <div className="flex items-center bg-emerald-950/60 p-0.5 rounded-lg border border-emerald-700/60 flex-shrink-0">
+            {[
+              { id: 'bn', label: 'বাংলা' },
+              { id: 'hi', label: 'हिंदी' },
+              { id: 'en', label: 'English' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                onClick={() => handleLanguageChange(item.id)}
+                className={`px-2 sm:px-2.5 py-0.5 text-[11px] font-bold rounded-md transition ${
+                  lang === item.id
+                    ? 'bg-white text-[#14532d] shadow-xs'
+                    : 'text-emerald-100 hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
       {/* 1. TOP NAVIGATION BAR */}
       <nav className="bg-white border-b border-stone-200/80 sticky top-0 z-40 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-0 sm:h-16 flex items-center justify-between gap-2">
@@ -653,34 +696,13 @@ export default function App() {
             </div>
           </div>
 
-          {/* Center Language Selector Pill (Desktop / Tablet) */}
-          <div className="hidden sm:flex items-center bg-stone-100/90 p-1 rounded-xl border border-stone-200/80">
-            {[
-              { id: 'bn', label: 'বাংলা' },
-              { id: 'hi', label: 'हिंदी' },
-              { id: 'en', label: 'English' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                onClick={() => handleLanguageChange(item.id)}
-                className={`px-3 py-1 text-xs font-bold rounded-lg transition ${
-                  lang === item.id
-                    ? 'bg-white text-stone-900 shadow-sm border border-stone-200/60'
-                    : 'text-stone-500 hover:text-stone-800'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          {/* Right Controls: Farmer Pill, Orders, Presets, Tech Specs, Sign Out */}
+          {/* Right Controls: Farmer Pill, Schemes, Orders, Install, Sign Out */}
           <div className="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
             {/* Farmer Account Pill */}
-            <div className="hidden xl:flex items-center space-x-1.5 bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs">
+            <div className="hidden md:flex items-center space-x-1.5 bg-emerald-50/80 border border-emerald-200 px-2.5 py-1.5 rounded-xl text-xs">
               <User className="w-3.5 h-3.5 text-[#14532d]" />
               <span className="font-bold text-stone-900">{farmer.name}</span>
-              <span className="text-[10px] font-mono text-emerald-800">+91 {farmer.phone}</span>
+              <span className="text-[10px] font-mono text-emerald-800 hidden xl:inline">+91 {farmer.phone}</span>
             </div>
 
             {/* Install App (PWA) Button */}
@@ -691,7 +713,7 @@ export default function App() {
                 className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-2 rounded-xl flex items-center space-x-1 transition shadow-xs"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">{t.installAppBtn}</span>
+                <span className="hidden sm:inline">{t.installAppBtn}</span>
               </button>
             )}
 
@@ -699,10 +721,10 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSchemesDrawerOpen(true)}
-              className="hidden sm:flex bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 items-center space-x-1.5 transition"
+              className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
             >
               <Landmark className="w-3.5 h-3.5 text-[#14532d]" />
-              <span className="hidden md:inline">{t.schemesBtn}</span>
+              <span className="hidden sm:inline">{t.schemesBtn}</span>
             </button>
 
             {/* My Orders & Alerts Button */}
@@ -712,72 +734,12 @@ export default function App() {
               className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
             >
               <ClipboardList className="w-3.5 h-3.5 text-[#14532d]" />
-              <span className="hidden md:inline">{t.myOrders}</span>
+              <span className="hidden sm:inline">{t.myOrders}</span>
               {orders.length > 0 && (
                 <span className="bg-[#14532d] text-white text-[10px] font-bold px-1.5 py-0.2 rounded-full">
                   {orders.length}
                 </span>
               )}
-            </button>
-
-            {/* Presets Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setPresetsDropdownOpen(!presetsDropdownOpen)}
-                className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
-              >
-                <Zap className="w-3.5 h-3.5 text-amber-600" />
-                <span className="hidden md:inline">{t.demoScenarios}</span>
-                <ChevronDown className="w-3 h-3 text-stone-500" />
-              </button>
-
-              {presetsDropdownOpen && (
-                <div className="absolute right-0 mt-2 w-[calc(100vw-2rem)] sm:w-72 max-w-xs bg-white rounded-2xl shadow-xl border border-stone-200 py-2 z-50">
-                  <div className="px-3 py-1.5 text-[10px] font-bold text-stone-400 uppercase tracking-wider">
-                    {t.quickLoadHeader}
-                  </div>
-                  <button
-                    onClick={() => applyPreset('Tomato', 25, 'Singur Farm Cluster (Hooghly)', 'Open / Shed Storage', 'Today / Urgent')}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-stone-50 flex items-center space-x-2 transition"
-                  >
-                    <span className="text-base">🍅</span>
-                    <div>
-                      <div className="font-bold text-stone-800">{t.presetTomatoTitle}</div>
-                      <div className="text-[10px] text-stone-500">{t.presetTomatoSub}</div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => applyPreset('Potato', 50, 'Memari Farm Cluster (Purba Bardhaman)', 'Cold Storage', 'No Rush')}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-stone-50 flex items-center space-x-2 transition"
-                  >
-                    <span className="text-base">🥔</span>
-                    <div>
-                      <div className="font-bold text-stone-800">{t.presetPotatoTitle}</div>
-                      <div className="text-[10px] text-stone-500">{t.presetPotatoSub}</div>
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => applyPreset('Onion', 30, 'Baruipur Farm Cluster (South 24 Parganas)', 'Open / Shed Storage', 'Within 3-4 Days')}
-                    className="w-full text-left px-3 py-2 text-xs hover:bg-stone-50 flex items-center space-x-2 transition"
-                  >
-                    <span className="text-base">🧅</span>
-                    <div>
-                      <div className="font-bold text-stone-800">{t.presetOnionTitle}</div>
-                      <div className="text-[10px] text-stone-500">{t.presetOnionSub}</div>
-                    </div>
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Tech Specs Button */}
-            <button
-              onClick={() => setTechDrawerOpen(true)}
-              className="bg-[#14532d] hover:bg-[#166534] text-white text-xs font-bold px-2.5 sm:px-3 py-2 rounded-xl transition shadow-sm flex items-center space-x-1.5"
-            >
-              <Scale className="w-3.5 h-3.5 text-emerald-300" />
-              <span className="hidden sm:inline">{t.techSpecs}</span>
-              <span className="bg-emerald-950 text-emerald-300 text-[10px] px-1.5 py-0.2 rounded font-mono">λ</span>
             </button>
 
             {/* Sign Out */}
@@ -792,34 +754,17 @@ export default function App() {
           </div>
 
         </div>
+      </nav>
 
-        {/* Mobile Row 2: Full-Width Language Switcher + Farmer Strip */}
-        <div className="sm:hidden border-t border-stone-100 px-3 py-2 bg-stone-50/70 flex items-center justify-between gap-2">
-          <div className="flex items-center space-x-1.5 text-[11px] text-stone-600 min-w-0 truncate">
-            <User className="w-3 h-3 text-[#14532d] flex-shrink-0" />
-            <span className="font-bold text-stone-900 truncate">{farmer.name}</span>
-          </div>
-          <div className="grid grid-cols-3 bg-stone-200/70 p-0.5 rounded-lg border border-stone-200 flex-shrink-0">
-            {[
-              { id: 'bn', label: 'বাংলা' },
-              { id: 'hi', label: 'हिंदी' },
-              { id: 'en', label: 'EN' },
-            ].map((item) => (
-              <button
-                key={item.id}
-                onClick={() => handleLanguageChange(item.id)}
-                className={`px-2.5 py-1 text-[11px] font-bold rounded-md transition ${
-                  lang === item.id
-                    ? 'bg-white text-stone-900 shadow-xs'
-                    : 'text-stone-600'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+      {/* OFFLINE CACHE BANNER */}
+      {isOfflineCache && (
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 mt-3 w-full">
+          <div className="bg-amber-50 border border-amber-200 text-amber-900 px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center space-x-2">
+            <AlertTriangle className="w-4 h-4 text-amber-600 flex-shrink-0" />
+            <span>{t.offlineBanner}</span>
           </div>
         </div>
-      </nav>
+      )}
 
       {/* ERROR BANNER IF ANY */}
       {errorMsg && (
@@ -1385,6 +1330,20 @@ export default function App() {
                 <div className="mt-2 flex justify-between items-center text-[11px] text-stone-400">
                   <span>{t.riskBufferNote}:</span>
                   <span className="font-mono">±{formatRupee(analysis.winner?.uncertainty_risk)}</span>
+                </div>
+
+                {/* Weighbridge & Rate Anti-Fraud Check */}
+                <div className="mt-3 bg-stone-50 rounded-xl p-3 border border-stone-200/90 text-[11px] space-y-1">
+                  <div className="flex items-center justify-between font-bold text-stone-800">
+                    <span>{t.weightCheckTitle}</span>
+                    <span className="font-mono text-[#14532d]">
+                      ₹{((analysis.winner?.listed_price || 0) / 100).toFixed(2)}/kg
+                    </span>
+                  </div>
+                  <div className="text-stone-600 font-mono text-[10px]">
+                    {quantity} {t.qtlUnit} = {quantity * 100} kg = {Math.round((quantity * 100) / 50)} {t.weightCheckBags}
+                  </div>
+                  <div className="text-stone-500 text-[10px] leading-snug">{t.weightCheckReminder}</div>
                 </div>
               </div>
 
@@ -2199,6 +2158,44 @@ export default function App() {
                     <span className="text-stone-400 block text-[10px]">Storage Condition:</span>
                     <strong className="text-stone-800">{storage}</strong>
                   </div>
+                </div>
+              </div>
+
+              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
+                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
+                  {t.quickLoadHeader}
+                </span>
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    onClick={() => {
+                      applyPreset('Tomato', 25, 'Singur Farm Cluster (Hooghly)', 'Open / Shed Storage', 'Today / Urgent');
+                      setTechDrawerOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs bg-white hover:bg-stone-100 rounded-xl border border-stone-200 transition"
+                  >
+                    <div className="font-bold text-stone-800">{t.presetTomatoTitle}</div>
+                    <div className="text-[10px] text-stone-500">{t.presetTomatoSub}</div>
+                  </button>
+                  <button
+                    onClick={() => {
+                      applyPreset('Potato', 50, 'Memari Farm Cluster (Purba Bardhaman)', 'Cold Storage', 'No Rush');
+                      setTechDrawerOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs bg-white hover:bg-stone-100 rounded-xl border border-stone-200 transition"
+                  >
+                    <div className="font-bold text-stone-800">{t.presetPotatoTitle}</div>
+                    <div className="text-[10px] text-stone-500">{t.presetPotatoSub}</div>
+                  </button>
+                  <button
+                    onClick={() => {
+                      applyPreset('Onion', 30, 'Baruipur Farm Cluster (South 24 Parganas)', 'Open / Shed Storage', 'Within 3-4 Days');
+                      setTechDrawerOpen(false);
+                    }}
+                    className="w-full text-left px-3 py-2 text-xs bg-white hover:bg-stone-100 rounded-xl border border-stone-200 transition"
+                  >
+                    <div className="font-bold text-stone-800">{t.presetOnionTitle}</div>
+                    <div className="text-[10px] text-stone-500">{t.presetOnionSub}</div>
+                  </button>
                 </div>
               </div>
 

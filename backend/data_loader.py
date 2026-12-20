@@ -130,9 +130,13 @@ DEFAULT_CROP_PRICES = {
 }
 
 FARMER_LOCATIONS = {
-    "Baruipur Farm Cluster (South 24 Parganas)": {"lat": 22.3450, "lon": 88.4200},
     "Singur Farm Cluster (Hooghly)": {"lat": 22.8050, "lon": 88.2250},
+    "Baruipur Farm Cluster (South 24 Parganas)": {"lat": 22.3450, "lon": 88.4200},
     "Memari Farm Cluster (Purba Bardhaman)": {"lat": 23.1750, "lon": 88.1050},
+    "Tamluk Farm Cluster (Purba Medinipur)": {"lat": 22.2886, "lon": 87.9242},
+    "Krishnagar Farm Cluster (Nadia)": {"lat": 23.4013, "lon": 88.5021},
+    "Bolpur Farm Cluster (Birbhum)": {"lat": 23.6687, "lon": 87.6828},
+    "Siliguri Farm Cluster (Darjeeling)": {"lat": 26.7271, "lon": 88.3953},
 }
 
 CROP_PROFILES = {

@@ -83,10 +83,37 @@ export default function AuthScreen({ apiBase, lang, setLang, onAuthenticated }) 
   };
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] flex flex-col justify-between px-4 py-5 sm:py-10 overflow-x-hidden">
-      {/* Top Language Bar */}
-      <div className="max-w-md w-full mx-auto flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center space-x-2.5">
+    <div className="min-h-screen bg-[#fafaf9] flex flex-col justify-between overflow-x-hidden">
+      {/* Public-Service Top Utility Strip */}
+      <div className="bg-[#14532d] text-emerald-50 text-[11px] border-b border-emerald-900/60">
+        <div className="max-w-md w-full mx-auto px-4 py-1.5 flex items-center justify-between gap-2">
+          <span className="font-semibold truncate">{t.publicServiceStrip}</span>
+          <div className="flex items-center bg-emerald-950/60 p-0.5 rounded-lg border border-emerald-700/60 flex-shrink-0">
+            {[
+              { id: 'bn', label: 'বাংলা' },
+              { id: 'hi', label: 'हिंदी' },
+              { id: 'en', label: 'English' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setLang(item.id)}
+                className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition ${
+                  lang === item.id
+                    ? 'bg-white text-[#14532d] shadow-xs'
+                    : 'text-emerald-100 hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Passbook Sign-In Card */}
+      <div className="max-w-md w-full mx-auto my-6 sm:my-8 px-4">
+        <div className="flex items-center space-x-2.5 mb-4">
           <div className="w-9 h-9 rounded-xl bg-[#14532d] flex items-center justify-center text-white shadow-sm">
             <Wheat className="w-5 h-5 text-emerald-300" />
           </div>
@@ -98,30 +125,7 @@ export default function AuthScreen({ apiBase, lang, setLang, onAuthenticated }) 
           </div>
         </div>
 
-        <div className="flex items-center bg-stone-100 p-1 rounded-xl border border-stone-200">
-          {[
-            { id: 'bn', label: 'বাংলা' },
-            { id: 'hi', label: 'हिंदी' },
-            { id: 'en', label: 'English' },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setLang(item.id)}
-              className={`px-2.5 py-1 text-xs font-bold rounded-lg transition ${
-                lang === item.id
-                  ? 'bg-white text-stone-900 shadow-sm border border-stone-200/70'
-                  : 'text-stone-500 hover:text-stone-800'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Passbook Sign-In Card */}
-      <div className="max-w-md w-full mx-auto my-6 sm:my-8 bg-white rounded-3xl p-5 sm:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-stone-200/90 relative overflow-hidden">
+        <div className="bg-white rounded-3xl p-5 sm:p-8 shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-stone-200/90 relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-r from-[#14532d] via-emerald-600 to-[#14532d]" />
 
         <div className="mt-1">
@@ -259,9 +263,10 @@ export default function AuthScreen({ apiBase, lang, setLang, onAuthenticated }) 
             <span>{t.demoSignInBtn}</span>
           </button>
         </div>
+        </div>
       </div>
 
-      <div className="text-center text-[11px] text-stone-400 font-medium">
+      <div className="text-center text-[11px] text-stone-400 font-medium pb-4">
         {t.brandSubtitle}
       </div>
     </div>
