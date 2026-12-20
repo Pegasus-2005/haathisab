@@ -1,0 +1,8 @@
+{
+  "appId": "com.kisansathi.ai",
+  "appName": "KisanSathi AI",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

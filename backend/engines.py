@@ -6,6 +6,7 @@ from data_loader import (
     CROP_PROFILES, parse_agmarknet_csv, parse_all_agmarknet_csvs,
     resolve_market_coords
 )
+from weather import get_cluster_weather
 
 try:
     import numpy as np
@@ -385,11 +386,24 @@ QUALITY_ADJUSTMENTS = {
     "Grade B": {"price_mult": 0.92, "spoilage_mult": 1.25, "label": "Grade B (-8% price, +25% spoilage)"},
 }
 
-def run_full_analysis(crop: str, quantity: float, location: str, storage: str, urgency: str, buyer_bids: list, quality: str = "FAQ"):
+def _base_option_name(opt_name: str) -> str:
+    return (
+        (opt_name or "")
+        .replace(" (Sell Today)", "")
+        .replace(" (Wait 3 Days)", "")
+        .replace("Direct Buyer: ", "")
+        .strip()
+        .lower()
+    )
+
+
+def run_full_analysis(crop: str, quantity: float, location: str, storage: str, urgency: str, buyer_bids: list, quality: str = "FAQ", shared_transport: bool = False):
     farmer_coords = FARMER_LOCATIONS.get(location, list(FARMER_LOCATIONS.values())[0])
     crop_info = CROP_PROFILES.get(crop, CROP_PROFILES["Tomato"])
     lambda_val = compute_lambda(urgency, storage)
     q_adj = QUALITY_ADJUSTMENTS.get(quality, QUALITY_ADJUSTMENTS["FAQ"])
+    weather = get_cluster_weather(farmer_coords["lat"], farmer_coords["lon"])
+    weather_spoil_mult = weather.get("spoilage_multiplier", 1.0) if storage != "Cold Storage" else 1.0
 
     forecaster = get_forecaster(crop)
     real_markets = forecaster.parsed.get("real_markets", {})
@@ -444,15 +458,22 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     for m in mandi_list:
         mandi_name = m["name"]
         dist_km = m["distance_km"]
+        road_km = round(dist_km * 1.32, 1)
         current_price = round(m["price"] * q_adj["price_mult"], 0)
         f_curve = forecaster.predict_5_days(current_price, mandi_name, m.get("momentum_pct", 0.0))
         forecast_series[mandi_name] = [{"day": "Today", "price": current_price}] + f_curve
 
+        # Realistic West Bengal truck slab + optional 40% shared-transport pooling
+        rate_per_km = 22.0 if quantity <= 15 else (28.0 if quantity <= 45 else 36.0)
+        base_freight = (450.0 + (road_km * 2.0 * rate_per_km) + (200.0 if road_km > 35 else 0.0)) if road_km > 0 else 0.0
+        if shared_transport:
+            base_freight *= 0.60
+        transport_now = round(base_freight + (quantity * 30.0), 0)
+
         # Option A: SELL NOW (Net Realization = Cash in Hand; risk penalized via lambda in objective)
         rev_now = current_price * quantity
-        transport_now = round((dist_km * 2 * 18) + (150 if dist_km > 25 else 0) + (quantity * 25), 0)
         comm_now = round(rev_now * m["commission_pct"], 0)
-        spoil_pct_now = min(0.35, (dist_km * crop_info["transit_sensitivity"]) * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"])
+        spoil_pct_now = min(0.35, (road_km * crop_info["transit_sensitivity"]) * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"])
         spoil_now = round(rev_now * spoil_pct_now, 0)
         holding_now = 0.0
         risk_now = round(rev_now * m["volatility"] * 0.45, 0)
@@ -463,7 +484,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "name": mandi_name,
             "lat": m["lat"],
             "lon": m["lon"],
-            "distance_km": dist_km,
+            "distance_km": road_km,
             "listed_price": current_price,
             "transport_cost": transport_now,
             "net_realization": nr_now,
@@ -473,7 +494,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "option_name": f"{mandi_name} (Sell Today)",
             "type": "MANDI_NOW",
             "strategy_tag": "SELL NOW" if dist_km <= 20 else "CHANGE MARKET",
-            "distance_km": dist_km,
+            "distance_km": road_km,
             "lat": m["lat"],
             "lon": m["lon"],
             "listed_price": current_price,
@@ -487,12 +508,12 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "risk_adjusted_score": score_now
         })
 
-        # Option B: WAIT 3 DAYS (Using Day +3 output from trained ML ensemble + sqrt(3) horizon risk)
+        # Option B: WAIT 3 DAYS (Using Day +3 output + weather spoilage + sqrt(3) horizon risk)
         price_day3 = f_curve[2]["price"]
         rev_wait = price_day3 * quantity
         comm_wait = round(rev_wait * m["commission_pct"], 0)
-        hold_spoil_rate = crop_info["spoilage_rate_per_day"] * 3 * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"]
-        spoil_pct_wait = min(0.50, hold_spoil_rate + (dist_km * crop_info["transit_sensitivity"] * q_adj["spoilage_mult"]))
+        hold_spoil_rate = crop_info["spoilage_rate_per_day"] * 3 * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"] * weather_spoil_mult
+        spoil_pct_wait = min(0.50, hold_spoil_rate + (road_km * crop_info["transit_sensitivity"] * q_adj["spoilage_mult"]))
         spoil_wait = round(rev_wait * spoil_pct_wait, 0)
         holding_wait = round(quantity * 3.0 * 3, 0) if storage == "Cold Storage" else 0.0
         risk_wait = round(rev_wait * m["volatility"] * 0.45 * math.sqrt(3), 0)
@@ -503,7 +524,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "option_name": f"{mandi_name} (Wait 3 Days)",
             "type": "MANDI_WAIT",
             "strategy_tag": "WAIT",
-            "distance_km": dist_km,
+            "distance_km": road_km,
             "lat": m["lat"],
             "lon": m["lon"],
             "listed_price": price_day3,
@@ -560,12 +581,40 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
 
     options.sort(key=lambda x: x["risk_adjusted_score"], reverse=True)
     winner = options[0]
-    highest_raw = max(options, key=lambda x: x["listed_price"])
+    winner_base = _base_option_name(winner["option_name"])
+    trap_candidates = [o for o in options if _base_option_name(o["option_name"]) != winner_base]
+    mandi_now_traps = [o for o in trap_candidates if o["type"] == "MANDI_NOW"]
+    highest_raw = max(mandi_now_traps or trap_candidates or options, key=lambda x: x["listed_price"])
     savings_vs_raw = round(winner["net_realization"] - highest_raw["net_realization"], 0)
 
     best_mandi_nr = max((o["net_realization"] for o in options if o["type"] in ("MANDI_NOW", "MANDI_WAIT")), default=0.0)
     fg_spoil_rate = 0.005 * q_adj["spoilage_mult"]
     farm_gate_floor_price = math.ceil(best_mandi_nr / max(quantity * (1.0 - fg_spoil_rate), 1.0))
+
+    msp_benchmark = None
+    if crop == "Paddy":
+        msp_rate = 2320.0 if quality == "Grade A" else 2300.0
+        winner_net_qtl = round(winner["net_realization"] / max(quantity, 1.0), 0)
+        msp_benchmark = {
+            "msp_rate": msp_rate,
+            "winner_net_per_qtl": winner_net_qtl,
+            "above_msp": winner_net_qtl >= msp_rate,
+            "diff_per_qtl": round(winner_net_qtl - msp_rate, 0),
+        }
+
+    cold_storage_advisory = None
+    if crop == "Potato" and forecast_series:
+        deltas = []
+        for curve in forecast_series.values():
+            if len(curve) >= 6 and curve[0]["price"] > 0:
+                deltas.append((curve[-1]["price"] - curve[0]["price"]) / curve[0]["price"] * 100.0)
+        avg_trend = round(sum(deltas) / len(deltas), 2) if deltas else 0.0
+        cold_storage_advisory = {
+            "monthly_rent_per_qtl": 30,
+            "three_day_fee": round(quantity * 9.0, 0),
+            "trend_pct": avg_trend,
+            "crash_risk": avg_trend < -1.0,
+        }
 
     w_speech_en = transliterate_place_for_speech(winner["option_name"], "en")
     trap_speech_en = transliterate_place_for_speech(highest_raw["option_name"], "en")
@@ -653,6 +702,10 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         "highest_raw_option": highest_raw,
         "net_gain_over_raw": savings_vs_raw,
         "farm_gate_floor_price": farm_gate_floor_price,
+        "shared_transport": shared_transport,
+        "weather": weather,
+        "msp_benchmark": msp_benchmark,
+        "cold_storage_advisory": cold_storage_advisory,
         "ranked_options": options,
         "forecast_series": forecast_series,
         "rag_explanations": explanations,

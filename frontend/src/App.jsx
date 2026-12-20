@@ -24,7 +24,12 @@ import {
   MapPin,
   Printer,
   Sparkles,
-  SlidersHorizontal
+  SlidersHorizontal,
+  CloudRain,
+  Landmark,
+  Bell,
+  Download,
+  Snowflake
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -69,11 +74,16 @@ export default function App() {
   const [location, setLocation] = useState('Singur Farm Cluster (Hooghly)');
   const [storage, setStorage] = useState('Open / Shed Storage');
   const [cashUrgency, setCashUrgency] = useState('Today / Urgent');
+  const [sharedTransport, setSharedTransport] = useState(false);
 
-  // Active Advisory Result & Orders
+  // Active Advisory Result, Orders, Alerts, Schemes & PWA Install
   const [analysis, setAnalysis] = useState(null);
   const [orders, setOrders] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [alertTargetPrice, setAlertTargetPrice] = useState('');
   const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
+  const [schemesDrawerOpen, setSchemesDrawerOpen] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
 
   // Audio Speech State (Neural TTS + fallback)
   const [isSpeaking, setIsSpeaking] = useState(false);
@@ -140,12 +150,23 @@ export default function App() {
     verifySession();
   }, []);
 
-  // Load seed info + orders once authenticated
+  // Load seed info + orders + alerts once authenticated
   useEffect(() => {
     if (!farmer) return;
     fetchSeedInfo(farmer.default_crop || 'Tomato', farmer.village_cluster || 'Singur Farm Cluster (Hooghly)');
     fetchOrders();
+    fetchAlerts();
   }, [farmer?.id]);
+
+  // Listen for PWA install prompt
+  useEffect(() => {
+    const handler = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
 
   // Clean up audio on unmount
   useEffect(() => {
@@ -211,6 +232,62 @@ export default function App() {
     }
   };
 
+  const fetchAlerts = async () => {
+    if (!authToken) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/alerts`, {
+        headers: { Authorization: `Bearer ${authToken}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setAlerts(data.alerts || []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCreateAlert = async (e) => {
+    e.preventDefault();
+    if (!alertTargetPrice || isNaN(alertTargetPrice) || Number(alertTargetPrice) <= 0) return;
+    try {
+      const res = await fetch(`${API_BASE}/api/alerts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          crop,
+          target_price: Number(alertTargetPrice),
+          location,
+        }),
+      });
+      if (res.ok) {
+        setAlertTargetPrice('');
+        fetchAlerts();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteAlert = async (alertId) => {
+    try {
+      const res = await fetch(`${API_BASE}/api/alerts/${alertId}`, { method: 'DELETE' });
+      if (res.ok) fetchAlerts();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInstallPwa = async () => {
+    if (!installPromptEvent) return;
+    installPromptEvent.prompt();
+    await installPromptEvent.userChoice;
+    setInstallPromptEvent(null);
+  };
+
   const fetchSeedInfo = async (initCrop = 'Tomato', initLoc = 'Singur Farm Cluster (Hooghly)') => {
     try {
       const res = await fetch(`${API_BASE}/api/seed-info`);
@@ -228,7 +305,7 @@ export default function App() {
     }
   };
 
-  const runAnalysis = async (c = crop, q = quantity, loc = location, st = storage, urg = cashUrgency, qual = quality) => {
+  const runAnalysis = async (c = crop, q = quantity, loc = location, st = storage, urg = cashUrgency, qual = quality, shared = sharedTransport) => {
     try {
       setAnalyzing(true);
       setErrorMsg(null);
@@ -239,6 +316,7 @@ export default function App() {
         storage: getBackendStorage(st),
         urgency: getBackendUrgency(urg),
         quality: qual,
+        shared_transport: shared,
       };
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
@@ -353,6 +431,7 @@ export default function App() {
         storage: getBackendStorage(storage),
         urgency: getBackendUrgency(cashUrgency),
         quality,
+        shared_transport: sharedTransport,
       };
 
       const res = await fetch(`${API_BASE}/api/auction/bid`, {
@@ -388,6 +467,7 @@ export default function App() {
           storage: getBackendStorage(storage),
           urgency: getBackendUrgency(cashUrgency),
           quality,
+          shared_transport: sharedTransport,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -417,6 +497,7 @@ export default function App() {
           storage: getBackendStorage(storage),
           urgency: getBackendUrgency(cashUrgency),
           quality,
+          shared_transport: sharedTransport,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -602,7 +683,29 @@ export default function App() {
               <span className="text-[10px] font-mono text-emerald-800">+91 {farmer.phone}</span>
             </div>
 
-            {/* My Orders Button */}
+            {/* Install App (PWA) Button */}
+            {installPromptEvent && (
+              <button
+                type="button"
+                onClick={handleInstallPwa}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-2.5 py-2 rounded-xl flex items-center space-x-1 transition shadow-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{t.installAppBtn}</span>
+              </button>
+            )}
+
+            {/* WB Schemes Button */}
+            <button
+              type="button"
+              onClick={() => setSchemesDrawerOpen(true)}
+              className="hidden sm:flex bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 items-center space-x-1.5 transition"
+            >
+              <Landmark className="w-3.5 h-3.5 text-[#14532d]" />
+              <span className="hidden md:inline">{t.schemesBtn}</span>
+            </button>
+
+            {/* My Orders & Alerts Button */}
             <button
               type="button"
               onClick={() => setOrdersDrawerOpen(true)}
@@ -743,6 +846,24 @@ export default function App() {
               </div>
               <p className="text-xs text-stone-500 mt-0.5 ml-8">{t.step1Sub}</p>
             </div>
+
+            {/* Shared Truck Pooling Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                const next = !sharedTransport;
+                setSharedTransport(next);
+                runAnalysis(crop, quantity, location, storage, cashUrgency, quality, next);
+              }}
+              className={`self-start sm:self-auto ml-8 sm:ml-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition flex items-center space-x-1.5 ${
+                sharedTransport
+                  ? 'bg-[#14532d] text-white border-[#14532d] shadow-xs'
+                  : 'bg-stone-50 hover:bg-stone-100 text-stone-700 border-stone-200'
+              }`}
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>{sharedTransport ? t.sharedTransportOn : `${t.sharedTransportLabel}: ${t.sharedTransportOff}`}</span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
@@ -1004,6 +1125,59 @@ export default function App() {
                 <span className="text-[10px] sm:text-[11px] font-semibold text-stone-600">{t.whyWinsSpoilage}</span>
                 <span className="font-mono font-bold text-stone-900 text-xs sm:text-sm">{formatRupee(analysis.winner?.spoilage_loss)}</span>
               </div>
+            </div>
+
+            {/* LIVE WEATHER RISK, PADDY MSP & POTATO COLD-STORE ADVISORIES */}
+            <div className="mt-3 space-y-2">
+              {analysis.weather?.available && (
+                <div className={`rounded-xl px-3.5 py-2.5 border text-xs flex items-start space-x-2 ${
+                  analysis.weather.rain_risk || analysis.weather.heat_risk
+                    ? 'bg-amber-50 border-amber-200 text-amber-900'
+                    : 'bg-sky-50/70 border-sky-200 text-sky-900'
+                }`}>
+                  <CloudRain className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">{t.weatherLabel} </span>
+                    <span>{analysis.weather[`summary_${lang}`] || analysis.weather.summary_en}</span>
+                  </div>
+                </div>
+              )}
+
+              {analysis.msp_benchmark && (
+                <div className={`rounded-xl px-3.5 py-2.5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1 ${
+                  analysis.msp_benchmark.above_msp
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}>
+                  <div className="flex items-start space-x-2">
+                    <Landmark className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold">{t.mspTitle} </span>
+                      <span>
+                        {formatRupee(analysis.msp_benchmark.msp_rate)}/{t.qtlUnit} •{' '}
+                        <strong>
+                          {analysis.msp_benchmark.above_msp ? t.mspAbove : t.mspBelow}{' '}
+                          {formatRupee(Math.abs(analysis.msp_benchmark.diff_per_qtl))}/{t.qtlUnit}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+                  <span className="text-[11px] opacity-80">{t.mspProcurementHint}</span>
+                </div>
+              )}
+
+              {analysis.cold_storage_advisory && storage === 'Cold Storage' && (
+                <div className="rounded-xl px-3.5 py-2.5 border bg-indigo-50/70 border-indigo-200 text-indigo-900 text-xs flex items-start space-x-2">
+                  <Snowflake className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <span className="font-bold">{t.coldStoreTitle} </span>
+                    <span>{t.coldStoreRent} • </span>
+                    <span className="font-semibold">
+                      {analysis.cold_storage_advisory.crash_risk ? t.coldStoreCrashWarn : t.coldStoreHoldSafe}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* MANDI PRICE TRAP PROOF BOX */}
@@ -1649,6 +1823,9 @@ export default function App() {
             <span>— {t.footerTagline}</span>
           </div>
           <div className="flex items-center space-x-4">
+            <button onClick={() => setSchemesDrawerOpen(true)} className="text-stone-700 font-semibold hover:underline">
+              {t.schemesBtn}
+            </button>
             <button onClick={() => setOrdersDrawerOpen(true)} className="text-stone-700 font-semibold hover:underline">
               {t.myOrders} ({orders.length})
             </button>
@@ -1803,7 +1980,64 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-5 space-y-3 flex-1">
+            <div className="p-5 space-y-5 flex-1">
+              {/* Target Price Alerts Section */}
+              <div className="bg-amber-50/70 rounded-2xl p-4 border border-amber-200 space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Bell className="w-4 h-4 text-amber-700" />
+                  <h4 className="text-xs font-bold text-stone-900 uppercase tracking-wider">{t.alertsTitle}</h4>
+                </div>
+                <form onSubmit={handleCreateAlert} className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    required
+                    value={alertTargetPrice}
+                    onChange={(e) => setAlertTargetPrice(e.target.value)}
+                    placeholder={`${t.crops[crop] || crop} ${t.alertTargetPlaceholder}`}
+                    className="flex-1 bg-white border border-stone-300 rounded-xl px-3 py-2 text-xs font-mono font-bold text-[#14532d] focus:outline-none focus:ring-2 focus:ring-[#14532d]"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-[#14532d] hover:bg-[#166534] text-white text-xs font-bold px-3 py-2 rounded-xl transition whitespace-nowrap"
+                  >
+                    {t.setAlertBtn}
+                  </button>
+                </form>
+                {alerts.length === 0 ? (
+                  <p className="text-[11px] text-stone-500">{t.noAlertsYet}</p>
+                ) : (
+                  <div className="space-y-1.5">
+                    {alerts.map((al) => {
+                      const currentMax =
+                        al.crop === crop && analysis?.highest_raw_option
+                          ? analysis.highest_raw_option.listed_price
+                          : 0;
+                      const triggered = currentMax >= al.target_price;
+                      return (
+                        <div key={al.id} className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-stone-200 text-xs">
+                          <div>
+                            <span className="font-bold text-stone-900">{t.crops[al.crop] || al.crop}</span>{' '}
+                            <span className="font-mono text-[#14532d] font-bold">≥ {formatRupee(al.target_price)}/{t.qtlUnit}</span>
+                            {triggered && (
+                              <span className="ml-2 bg-emerald-100 text-emerald-800 text-[10px] font-bold px-1.5 py-0.5 rounded-full">
+                                {t.alertTriggered}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAlert(al.id)}
+                            className="text-stone-400 hover:text-rose-600 p-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {orders.length === 0 ? (
                 <div className="text-center py-12 text-xs text-stone-500 bg-stone-50 rounded-2xl border border-stone-200 px-4">
                   {t.noOrdersYet}
@@ -1830,6 +2064,40 @@ export default function App() {
                   </div>
                 ))
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* WB FARMER SCHEMES DRAWER */}
+      {schemesDrawerOpen && (
+        <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end">
+          <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-stone-200 overflow-y-auto">
+            <div className="p-5 border-b border-stone-200 flex items-center justify-between bg-stone-50 sticky top-0 z-10">
+              <div className="flex items-center space-x-2.5">
+                <div className="p-2 bg-[#14532d] text-white rounded-lg">
+                  <Landmark className="w-4 h-4 text-emerald-300" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-stone-900">{t.schemesTitle}</h3>
+                  <p className="text-xs text-stone-500">{t.schemesSub}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSchemesDrawerOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white border border-stone-200 text-stone-500 hover:text-stone-900 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 flex-1">
+              {(t.schemesList || []).map((sc, idx) => (
+                <div key={idx} className="bg-stone-50 rounded-2xl p-4 border border-stone-200 space-y-1.5 text-xs">
+                  <div className="font-bold text-sm text-[#14532d]">{sc.name}</div>
+                  <p className="text-stone-600 leading-relaxed">{sc.benefit}</p>
+                  <div className="text-[11px] font-mono text-stone-500 pt-1">{sc.portal}</div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

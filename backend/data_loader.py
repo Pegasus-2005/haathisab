@@ -81,6 +81,36 @@ WB_APMC_COORDS = {
     "malda": (25.0108, 88.1411),
     "murshidabad": (24.1759, 88.2802),
     "nadia": (23.4710, 88.5565),
+    "toofanganj": (26.3228, 89.6694),
+    "tufanganj": (26.3228, 89.6694),
+    "jangipur": (24.4716, 88.0744),
+    "jiaganj": (24.2422, 88.2738),
+    "kandi": (23.9510, 88.0342),
+    "rampurhat": (24.1731, 87.7819),
+    "indus": (23.1445, 87.6203),
+    "bara bazar": (22.5818, 88.3536),
+    "posta": (22.5818, 88.3536),
+    "tamluk": (22.2886, 87.9242),
+    "contai": (21.7781, 87.7517),
+    "haldia": (22.0667, 88.0698),
+    "krishnagar": (23.4013, 88.5021),
+    "berhampore": (24.0983, 88.2684),
+    "raiganj": (25.6129, 88.1256),
+    "islampur": (26.2654, 88.1984),
+    "kalimpong": (27.0594, 88.4695),
+    "arambagh": (22.8852, 87.7850),
+    "tarakeswar": (22.8902, 88.0156),
+    "bongaon": (23.0435, 88.8318),
+    "basirhat": (22.6574, 88.8672),
+    "uluberia": (22.4744, 88.1000),
+    "kalyani": (22.9751, 88.4345),
+    "suri": (23.9136, 87.5300),
+    "english bazar": (25.0108, 88.1411),
+    "malbazar": (26.8669, 88.7418),
+    "mathabhanga": (26.3375, 89.2116),
+    "dinhata": (26.1281, 89.4695),
+    "mekhliganj": (26.3458, 88.9061),
+    "haldibari": (26.3385, 88.7745),
 }
 
 
@@ -322,6 +352,19 @@ def parse_single_csv(csv_path: str):
             "momentum_pct": mom,
             "records": len(p_list),
         }
+
+    # Data hygiene: exclude sparse (<3 rows) & extreme outlier markets (>1.45x or <0.50x state median)
+    if len(real_markets) >= 5:
+        multi_rec = {m: d for m, d in real_markets.items() if d["records"] >= 3}
+        if len(multi_rec) >= 5:
+            real_markets = multi_rec
+        med_price = statistics.median(d["latest_price"] for d in real_markets.values())
+        filtered = {
+            m: d for m, d in real_markets.items()
+            if (0.50 * med_price) <= d["latest_price"] <= (1.45 * med_price)
+        }
+        if len(filtered) >= 5:
+            real_markets = filtered
 
     backend_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(backend_dir)

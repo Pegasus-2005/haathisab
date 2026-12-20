@@ -83,6 +83,7 @@ class AnalyzeRequest(BaseModel):
     storage: str
     urgency: str
     quality: str = "FAQ"
+    shared_transport: bool = False
 
 
 class BidRequest(BaseModel):
@@ -95,6 +96,7 @@ class BidRequest(BaseModel):
     storage: str
     urgency: str
     quality: str = "FAQ"
+    shared_transport: bool = False
 
 
 class DeleteBidRequest(BaseModel):
@@ -104,6 +106,7 @@ class DeleteBidRequest(BaseModel):
     storage: str
     urgency: str
     quality: str = "FAQ"
+    shared_transport: bool = False
     bid_id: Optional[str] = None
 
 
@@ -116,6 +119,13 @@ class NegotiateBidRequest(BaseModel):
     storage: str
     urgency: str
     quality: str = "FAQ"
+    shared_transport: bool = False
+
+
+class CreateAlertRequest(BaseModel):
+    crop: str
+    target_price: float
+    location: str
 
 
 class CreateOrderRequest(BaseModel):
@@ -239,6 +249,7 @@ def analyze(payload: AnalyzeRequest):
         urgency=payload.urgency,
         buyer_bids=bids,
         quality=payload.quality,
+        shared_transport=payload.shared_transport,
     )
 
 
@@ -258,6 +269,7 @@ def place_bid(payload: BidRequest):
         urgency=payload.urgency,
         buyer_bids=bids,
         quality=payload.quality,
+        shared_transport=payload.shared_transport,
     )
 
 
@@ -276,6 +288,7 @@ def negotiate_bid(payload: NegotiateBidRequest):
         urgency=payload.urgency,
         buyer_bids=bids,
         quality=payload.quality,
+        shared_transport=payload.shared_transport,
     )
     matched_opt = next(
         (o for o in baseline["ranked_options"] if o.get("bid_id") == payload.bid_id),
@@ -309,6 +322,7 @@ def negotiate_bid(payload: NegotiateBidRequest):
         urgency=payload.urgency,
         buyer_bids=updated_bids,
         quality=payload.quality,
+        shared_transport=payload.shared_transport,
     )
     updated["negotiation_result"] = {
         "bid_id": payload.bid_id,
@@ -334,6 +348,7 @@ def delete_latest_bid_with_analysis(payload: DeleteBidRequest):
         urgency=payload.urgency,
         buyer_bids=bids,
         quality=payload.quality,
+        shared_transport=payload.shared_transport,
     )
 
 
@@ -387,6 +402,36 @@ def get_orders(authorization: Optional[str] = Header(default=None)):
     farmer = database.get_farmer_by_token(token)
     orders = database.list_orders(farmer_id=farmer["id"] if farmer else None)
     return {"orders": orders}
+
+
+# --- Target Price Alerts Endpoints ---
+
+@app.post("/api/alerts")
+def create_alert(payload: CreateAlertRequest, authorization: Optional[str] = Header(default=None)):
+    token = _extract_bearer_token(authorization)
+    farmer = database.get_farmer_by_token(token)
+    alert = database.create_alert(
+        farmer_id=farmer["id"] if farmer else None,
+        crop=payload.crop,
+        target_price=payload.target_price,
+        location=payload.location,
+    )
+    return {"status": "ok", "alert": alert}
+
+
+@app.get("/api/alerts")
+def get_alerts(authorization: Optional[str] = Header(default=None)):
+    token = _extract_bearer_token(authorization)
+    farmer = database.get_farmer_by_token(token)
+    alerts = database.list_alerts(farmer_id=farmer["id"] if farmer else None)
+    return {"alerts": alerts}
+
+
+@app.delete("/api/alerts/{alert_id}")
+def remove_alert(alert_id: int):
+    if not database.delete_alert(alert_id):
+        raise HTTPException(status_code=404, detail="Price alert not found.")
+    return {"status": "ok"}
 
 
 # --- Neural TTS Endpoint (Bengali / Hindi / English) ---
