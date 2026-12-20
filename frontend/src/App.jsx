@@ -610,10 +610,10 @@ export default function App() {
     const cropLabel = t.crops?.[crop] || crop;
     const msg =
       lang === 'bn'
-        ? `কিষাণসাথী AI পরামর্শ: ${quantity} কুইন্টাল ${cropLabel} (${quality}) বিক্রি — ${dealName}। দর: ₹${Math.round(rateAmt || 0)}/কুইন্টাল, হাতে নগদ: ₹${Math.round(netAmt || 0)}।`
+        ? `হাট হিসাব পরামর্শ: ${quantity} কুইন্টাল ${cropLabel} (${quality}) বিক্রি — ${dealName}। দর: ₹${Math.round(rateAmt || 0)}/কুইন্টাল, হাতে নগদ: ₹${Math.round(netAmt || 0)}।`
         : lang === 'hi'
-          ? `किसानसाथी AI सलाह: ${quantity} क्विंटल ${cropLabel} (${quality}) — ${dealName}। दर: ₹${Math.round(rateAmt || 0)}/क्विंटल, हाथ में नकद: ₹${Math.round(netAmt || 0)}।`
-          : `KisanSathi AI Advisory: ${quantity} qtl ${cropLabel} (${quality}) via ${dealName}. Rate: ₹${Math.round(rateAmt || 0)}/qtl, Net Cash in Hand: ₹${Math.round(netAmt || 0)}.`;
+          ? `हाट हिसाब सलाह: ${quantity} क्विंटल ${cropLabel} (${quality}) — ${dealName}। दर: ₹${Math.round(rateAmt || 0)}/क्विंटल, हाथ में नकद: ₹${Math.round(netAmt || 0)}।`
+          : `HaatHisab Advisory: ${quantity} qtl ${cropLabel} (${quality}) via ${dealName}. Rate: ₹${Math.round(rateAmt || 0)}/qtl, Net Cash in Hand: ₹${Math.round(netAmt || 0)}.`;
     return `https://wa.me/?text=${encodeURIComponent(msg)}`;
   };
 
@@ -2072,7 +2072,7 @@ export default function App() {
                   <Scale className="w-4 h-4 text-emerald-300" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-stone-900">KisanSathi Engine: Technical Specifications</h3>
+                  <h3 className="text-base font-bold text-stone-900">HaatHisab Engine: Technical Specifications</h3>
                   <p className="text-xs text-stone-500">Algorithmic & Mathematical Grounding for Evaluation Panel</p>
                 </div>
               </div>

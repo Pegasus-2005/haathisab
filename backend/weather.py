@@ -33,7 +33,7 @@ def get_cluster_weather(lat: float, lon: float) -> dict:
         f"&forecast_days=3&timezone=Asia%2FKolkata"
     )
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "KisanSathiAI/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "HaatHisab/1.0"})
         with urllib.request.urlopen(req, timeout=2.5) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
         daily = payload.get("daily", {})

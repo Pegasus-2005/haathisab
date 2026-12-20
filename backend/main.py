@@ -23,7 +23,7 @@ except ImportError:
 
 database.init_db()
 
-app = FastAPI(title="KisanSathi AI Backend API")
+app = FastAPI(title="HaatHisab Backend API")
 
 # Enable CORS
 app.add_middleware(

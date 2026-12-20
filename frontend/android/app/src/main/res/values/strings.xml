@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">KisanSathi AI</string>
-    <string name="title_activity_main">KisanSathi AI</string>
-    <string name="package_name">com.kisansathi.ai</string>
-    <string name="custom_url_scheme">com.kisansathi.ai</string>
+    <string name="app_name">HaatHisab</string>
+    <string name="title_activity_main">HaatHisab</string>
+    <string name="package_name">com.haathisab.app</string>
+    <string name="custom_url_scheme">com.haathisab.app</string>
 </resources>

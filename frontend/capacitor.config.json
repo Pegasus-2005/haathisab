@@ -1,6 +1,6 @@
 {
-  "appId": "com.kisansathi.ai",
-  "appName": "KisanSathi AI",
+  "appId": "com.haathisab.app",
+  "appName": "HaatHisab",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

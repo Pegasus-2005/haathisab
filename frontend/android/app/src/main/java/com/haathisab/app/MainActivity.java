@@ -1,4 +1,4 @@
-package com.kisansathi.ai;
+package com.haathisab.app;
 
 import com.getcapacitor.BridgeActivity;
 
