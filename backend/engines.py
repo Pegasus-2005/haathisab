@@ -580,6 +580,8 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         })
 
     options.sort(key=lambda x: x["risk_adjusted_score"], reverse=True)
+    for opt in options:
+        opt.pop("risk_adjusted_score", None)
     winner = options[0]
     winner_base = _base_option_name(winner["option_name"])
     trap_candidates = [o for o in options if _base_option_name(o["option_name"]) != winner_base]
@@ -639,7 +641,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             f"While {highest_raw['option_name']} lists a headline price of ₹{int(highest_raw['listed_price']):,}/qtl, "
             f"hidden transport (₹{int(highest_raw['transport_cost']):,}), commission (₹{int(highest_raw['commission_cost']):,}), "
             f"and spoilage losses (₹{int(highest_raw['spoilage_loss']):,}) reduce actual take-home pay to ₹{int(highest_raw['net_realization']):,}. "
-            f"Our trained ML forecast shows your best option nets ₹{int(winner['net_realization']):,}—putting ₹{extra_cash:,} more actual cash in your pocket."
+            f"HaatHisab market intelligence shows your best option nets ₹{int(winner['net_realization']):,}—putting ₹{extra_cash:,} more actual cash in your pocket."
         ),
         "hi": (
             f"सुझाई गई रणनीति: {winner['option_name']} के माध्यम से {winner['strategy_tag']}। "
@@ -680,23 +682,11 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     }
 
     return {
-        "lambda_val": lambda_val,
         "quality": quality,
-        "quality_adjustment": q_adj,
         "farmer_coords": {"name": location, "lat": farmer_coords["lat"], "lon": farmer_coords["lon"]},
         "mandi_locations": mandi_locations,
         "custom_bids_count": sum(1 for b in buyer_bids if b.get("id") not in ["B1", "B2", "B3"]),
         "total_bids_count": len(buyer_bids),
-        "model_metrics": forecaster.metrics,
-        "data_source": forecaster.parsed["source"],
-        "is_real_csv": forecaster.parsed.get("is_real_csv", False),
-        "data_status": forecaster.parsed.get("data_status", "Fallback"),
-        "csv_file": forecaster.parsed.get("csv_file"),
-        "csv_path": forecaster.parsed.get("csv_path"),
-        "total_records": forecaster.parsed.get("total_records", len(forecaster.prices)),
-        "date_min": forecaster.parsed.get("date_min"),
-        "date_max": forecaster.parsed.get("date_max"),
-        "date_range": forecaster.parsed.get("date_range"),
         "winning_strategy": winner["strategy_tag"],
         "winner": winner,
         "highest_raw_option": highest_raw,
@@ -710,15 +700,4 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         "forecast_series": forecast_series,
         "rag_explanations": explanations,
         "voice_scripts": voice_scripts,
-        "rag_retrieved_context": {
-            "ml_forecaster_telemetry": forecaster.metrics,
-            "dataset_origin": forecaster.parsed["source"],
-            "data_status": forecaster.parsed.get("data_status", "Fallback"),
-            "csv_filename": forecaster.parsed.get("csv_file"),
-            "date_range": forecaster.parsed.get("date_range"),
-            "total_records": forecaster.parsed.get("total_records", len(forecaster.prices)),
-            "farmer_constraints": {"crop": crop, "quantity_qtl": quantity, "quality": quality, "location": location, "storage": storage, "urgency": urgency, "derived_lambda": lambda_val},
-            "winner_math": winner,
-            "highest_listed_price_trap": highest_raw
-        }
     }

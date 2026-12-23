@@ -116,12 +116,6 @@ export default function App() {
     return 'Low';
   };
 
-  const liveLambda = useMemo(() => {
-    const base = cashUrgency === 'Today / Urgent' ? 0.85 : cashUrgency === 'Within 3-4 Days' ? 0.55 : 0.25;
-    const adj = storage === 'Cold Storage' ? -0.15 : 0.10;
-    return Math.min(1.0, Math.max(0.1, Number((base + adj).toFixed(2))));
-  }, [cashUrgency, storage]);
-
   // Verify existing token on mount
   useEffect(() => {
     const verifySession = async () => {
@@ -1778,7 +1772,7 @@ export default function App() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between text-xs text-stone-500 gap-3 text-center sm:text-left">
           <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5">
             <Wheat className="w-4 h-4 text-[#14532d] flex-shrink-0" />
-            <span className="font-bold text-stone-800">{t.brandName} AI</span>
+            <span className="font-bold text-stone-800">{t.brandName}</span>
             <span>— {t.footerTagline}</span>
           </div>
           <div className="flex items-center space-x-4">
@@ -1858,7 +1852,7 @@ export default function App() {
               <div className="flex justify-between">
                 <span className="text-stone-500">{t.orderRefLabel}</span>
                 <span className="font-mono font-bold text-stone-900">
-                  {acceptedDeal.order_ref || `KS-${acceptedDeal.bid_id || 'ORD'}-${quantity}Q`}
+                  {acceptedDeal.order_ref || `HH-${acceptedDeal.bid_id || 'ORD'}-${quantity}Q`}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -2062,7 +2056,7 @@ export default function App() {
         </div>
       )}
 
-      {/* EVALUATOR / TECHNICAL MODE DRAWER */}
+      {/* PLATFORM OVERVIEW & CASE STUDIES DRAWER */}
       {techDrawerOpen && (
         <div className="fixed inset-0 z-50 overflow-hidden bg-black/40 backdrop-blur-xs flex justify-end">
           <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col border-l border-stone-200 overflow-y-auto">
@@ -2072,8 +2066,8 @@ export default function App() {
                   <Scale className="w-4 h-4 text-emerald-300" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-stone-900">HaatHisab Engine: Technical Specifications</h3>
-                  <p className="text-xs text-stone-500">Algorithmic & Mathematical Grounding for Evaluation Panel</p>
+                  <h3 className="text-base font-bold text-stone-900">HaatHisab: Platform Overview</h3>
+                  <p className="text-xs text-stone-500">Proprietary Market Intelligence & Farmer Advisory</p>
                 </div>
               </div>
               <button
@@ -2085,80 +2079,44 @@ export default function App() {
             </div>
 
             <div className="p-6 space-y-6 text-xs text-stone-700">
-              <div className="bg-gradient-to-br from-emerald-900 to-[#14532d] text-white rounded-2xl p-4 shadow-sm border border-emerald-700">
-                <div className="flex justify-between items-center mb-2">
+              <div className="bg-gradient-to-br from-emerald-900 to-[#14532d] text-white rounded-2xl p-4 shadow-sm border border-emerald-700 space-y-3">
+                <div className="flex justify-between items-center">
                   <span className="text-[11px] font-bold text-emerald-200 uppercase tracking-wider">
-                    ML Forecaster Validation Telemetry
+                    Protected Decision Intelligence (Proprietary IP)
                   </span>
-                  <span className="bg-emerald-800 text-emerald-200 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-600">
-                    Chronological 80/20 Split
+                  <span className="bg-emerald-800 text-emerald-200 text-[10px] font-semibold px-2 py-0.5 rounded border border-emerald-600">
+                    NDA Required
                   </span>
                 </div>
-                <div className="grid grid-cols-2 gap-3 mt-3">
-                  <div className="bg-white/10 rounded-xl p-2.5 backdrop-blur-xs">
-                    <span className="text-emerald-200 text-[10px] block font-medium">Model Validation MAPE:</span>
-                    <span className="text-xl font-black font-mono text-white">
-                      {analysis?.model_metrics?.mape_pct ?? '—'}%
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="bg-white/10 rounded-xl p-3 backdrop-blur-xs">
+                    <span className="font-bold text-white block">Net Realization Optimization</span>
+                    <span className="text-[11px] text-emerald-100/90 mt-0.5 block">
+                      Ranks every market by actual cash-in-hand after freight, mandi fees, and losses.
                     </span>
-                    <span className="text-[9px] text-emerald-300 block">Out-of-Sample Chronological Error</span>
                   </div>
-                  <div className="bg-white/10 rounded-xl p-2.5 backdrop-blur-xs">
-                    <span className="text-emerald-200 text-[10px] block font-medium">Validation RMSE:</span>
-                    <span className="text-xl font-black font-mono text-white">
-                      ₹{analysis?.model_metrics?.rmse ?? '—'}
+                  <div className="bg-white/10 rounded-xl p-3 backdrop-blur-xs">
+                    <span className="font-bold text-white block">Perishability & Weather Risk</span>
+                    <span className="text-[11px] text-emerald-100/90 mt-0.5 block">
+                      Models crop decay, cold-storage economics, and 3-day regional weather risk.
                     </span>
-                    <span className="text-[9px] text-emerald-300 block">Root Mean Squared Error</span>
+                  </div>
+                  <div className="bg-white/10 rounded-xl p-3 backdrop-blur-xs">
+                    <span className="font-bold text-white block">Reverse Auction Farm-Gate Desk</span>
+                    <span className="text-[11px] text-emerald-100/90 mt-0.5 block">
+                      Live direct-buyer bidding and counter-offers benchmarked against local mandis.
+                    </span>
+                  </div>
+                  <div className="bg-white/10 rounded-xl p-3 backdrop-blur-xs">
+                    <span className="font-bold text-white block">Indic Voice Advisory</span>
+                    <span className="text-[11px] text-emerald-100/90 mt-0.5 block">
+                      Natural Bengali, Hindi, and English audio guidance tailored for low-literacy use.
+                    </span>
                   </div>
                 </div>
-                <div className="mt-3 pt-2.5 border-t border-emerald-800/80 text-[10px] text-emerald-200 space-y-1">
-                  <div><strong>Ensemble Architecture:</strong> {analysis?.model_metrics?.architecture || '0.5 × PyTorch LSTM + 0.5 × HistGradientBoosting'}</div>
-                  <div><strong>Trained Dataset:</strong> {analysis?.data_source || seedInfo?.all_datasets?.[crop]?.source || 'Agmarknet Dataset'}</div>
-                  <div className="flex flex-wrap gap-x-4 gap-y-0.5">
-                    <span><strong>File:</strong> {analysis?.csv_file || seedInfo?.all_datasets?.[crop]?.csv_file || 'Fallback Series'}</span>
-                    <span><strong>Records:</strong> {analysis?.total_records ?? seedInfo?.all_datasets?.[crop]?.total_records ?? '—'}</span>
-                    <span><strong>Date Range:</strong> {analysis?.date_range || seedInfo?.all_datasets?.[crop]?.date_range || '—'}</span>
-                    <span><strong>Status:</strong> {analysis?.data_status || seedInfo?.all_datasets?.[crop]?.data_status || '—'}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
-                  1. Multi-Objective Decision Function
-                </span>
-                <p className="text-stone-800 leading-relaxed font-mono text-[11px] bg-white p-3 rounded-xl border border-stone-200">
-                  argmax [ E(NR_i) - λ · σ_risk(i) ]
+                <p className="pt-2.5 border-t border-emerald-800/80 text-[11px] text-emerald-100 leading-relaxed">
+                  Forecasting ensembles, risk-weighting models, and logistics cost curves are proprietary to the HaatHisab team. Full technical documentation and validation benchmarks are available under NDA.
                 </p>
-                <p className="text-stone-600 text-[11px] mt-2">
-                  Where each option <code className="font-mono text-stone-800">i</code> computes Net Realization (Cash in Hand):
-                </p>
-                <div className="mt-2 space-y-1 font-mono text-[11px] text-stone-800 bg-white p-3 rounded-xl border border-stone-200">
-                  <div>NR = P × Q - C_transport - C_comm - L_spoil - C_hold</div>
-                  <div className="text-stone-500 text-[10px] mt-1 font-sans">
-                    • σ_risk(i) scales with √t horizon (0.45 × volatility × √days) and is penalized via λ only once
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider">
-                    2. Risk Preference Multiplier (λ Telemetry)
-                  </span>
-                  <span className="bg-[#14532d] text-emerald-300 font-mono font-bold px-2 py-0.5 rounded text-xs">
-                    λ = {liveLambda}
-                  </span>
-                </div>
-                <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] font-medium">
-                  <div className="bg-white p-2.5 rounded-xl border border-stone-200">
-                    <span className="text-stone-400 block text-[10px]">Cash Urgency:</span>
-                    <strong className="text-stone-800">{cashUrgency}</strong>
-                  </div>
-                  <div className="bg-white p-2.5 rounded-xl border border-stone-200">
-                    <span className="text-stone-400 block text-[10px]">Storage Condition:</span>
-                    <strong className="text-stone-800">{storage}</strong>
-                  </div>
-                </div>
               </div>
 
               <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
@@ -2198,15 +2156,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-
-              <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200">
-                <span className="text-[11px] font-bold text-stone-400 uppercase tracking-wider block mb-2">
-                  3. Verified RAG Context (Non-Hallucinatory Payload)
-                </span>
-                <div className="bg-stone-900 text-emerald-400 p-3 rounded-xl font-mono text-[10px] overflow-x-auto max-h-56">
-                  <pre className="whitespace-pre-wrap">{JSON.stringify(analysis?.rag_retrieved_context, null, 2)}</pre>
-                </div>
-              </div>
             </div>
 
             <div className="p-4 border-t border-stone-200 bg-stone-50 mt-auto flex justify-end">
@@ -2214,7 +2163,7 @@ export default function App() {
                 onClick={() => setTechDrawerOpen(false)}
                 className="px-4 py-2 bg-stone-800 hover:bg-stone-900 text-white font-bold rounded-xl text-xs transition"
               >
-                Close Technical Specs
+                Close Overview
               </button>
             </div>
           </div>

@@ -11,7 +11,7 @@ from pydantic import BaseModel
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import database
-from data_loader import CROP_PROFILES, FARMER_LOCATIONS, load_market_history
+from data_loader import CROP_PROFILES, FARMER_LOCATIONS
 from engines import run_full_analysis
 
 try:
@@ -23,7 +23,7 @@ except ImportError:
 
 database.init_db()
 
-app = FastAPI(title="HaatHisab Backend API")
+app = FastAPI(title="HaatHisab Backend API", docs_url=None, redoc_url=None, openapi_url=None)
 
 # Enable CORS
 app.add_middleware(
@@ -145,7 +145,7 @@ class TtsRequest(BaseModel):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "tts_available": HAS_EDGE_TTS}
+    return {"status": "ok"}
 
 
 # --- Phone OTP Authentication Endpoints ---
@@ -233,8 +233,6 @@ def seed_info():
         "crops": list(CROP_PROFILES.keys()),
         "locations": list(FARMER_LOCATIONS.keys()),
         "buyer_bids": bids,
-        "dataset_info": load_market_history("Potato"),
-        "all_datasets": {c: load_market_history(c) for c in CROP_PROFILES.keys()},
     }
 
 
@@ -311,7 +309,7 @@ def negotiate_bid(payload: NegotiateBidRequest):
     else:
         status = "DECLINED"
         final_price = round(current_price, 0)
-        msg = f"{target_bid['buyer_name']} declined ₹{int(proposed):,}/qtl (exceeds +6% institutional cap); original ₹{int(final_price):,}/qtl stands."
+        msg = f"{target_bid['buyer_name']} declined ₹{int(proposed):,}/qtl; original ₹{int(final_price):,}/qtl stands."
 
     updated_bids = database.get_all_bids()
     updated = run_full_analysis(
@@ -439,7 +437,7 @@ def remove_alert(alert_id: int):
 @app.post("/api/tts")
 async def synthesize_speech(payload: TtsRequest):
     if not HAS_EDGE_TTS:
-        raise HTTPException(status_code=503, detail="Neural TTS package (edge-tts) is not installed.")
+        raise HTTPException(status_code=503, detail="Voice advisory service is temporarily unavailable.")
     text = (payload.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="Text is required for speech synthesis.")
@@ -456,5 +454,5 @@ async def synthesize_speech(payload: TtsRequest):
         if not audio_bytes:
             raise RuntimeError("Empty audio stream returned by TTS service.")
         return Response(content=audio_bytes, media_type="audio/mpeg")
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"TTS synthesis failed: {exc}")
+    except Exception:
+        raise HTTPException(status_code=502, detail="Voice synthesis failed.")
