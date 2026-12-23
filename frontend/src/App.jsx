@@ -29,7 +29,8 @@ import {
   Landmark,
   Bell,
   Download,
-  Snowflake
+  Snowflake,
+  ShieldCheck
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -43,6 +44,10 @@ import {
 } from 'recharts';
 import RouteMap from './components/RouteMap.jsx';
 import AuthScreen from './components/AuthScreen.jsx';
+import SplitPlanCard from './components/SplitPlanCard.jsx';
+import GlutWarning from './components/GlutWarning.jsx';
+import SlipAuditDrawer from './components/SlipAuditDrawer.jsx';
+import PoolCard from './components/PoolCard.jsx';
 import { TRANSLATIONS } from './i18n/translations.js';
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? (import.meta.env.DEV ? 'http://localhost:8000' : '');
@@ -74,6 +79,7 @@ export default function App() {
   const [location, setLocation] = useState('Singur Farm Cluster (Hooghly)');
   const [storage, setStorage] = useState('Open / Shed Storage');
   const [cashUrgency, setCashUrgency] = useState('Today / Urgent');
+  const [cashNeededToday, setCashNeededToday] = useState(0);
   const [sharedTransport, setSharedTransport] = useState(false);
 
   const [isOfflineCache, setIsOfflineCache] = useState(false);
@@ -83,6 +89,7 @@ export default function App() {
   const [alertTargetPrice, setAlertTargetPrice] = useState('');
   const [ordersDrawerOpen, setOrdersDrawerOpen] = useState(false);
   const [schemesDrawerOpen, setSchemesDrawerOpen] = useState(false);
+  const [slipDrawerOpen, setSlipDrawerOpen] = useState(false);
   const [installPromptEvent, setInstallPromptEvent] = useState(null);
 
   // Audio Speech State (Neural TTS + fallback)
@@ -299,7 +306,7 @@ export default function App() {
     }
   };
 
-  const runAnalysis = async (c = crop, q = quantity, loc = location, st = storage, urg = cashUrgency, qual = quality, shared = sharedTransport) => {
+  const runAnalysis = async (c = crop, q = quantity, loc = location, st = storage, urg = cashUrgency, qual = quality, shared = sharedTransport, cashNeed = cashNeededToday) => {
     try {
       setAnalyzing(true);
       setErrorMsg(null);
@@ -311,6 +318,7 @@ export default function App() {
         urgency: getBackendUrgency(urg),
         quality: qual,
         shared_transport: shared,
+        cash_needed_today: Number(cashNeed) || 0,
       };
       const res = await fetch(`${API_BASE}/api/analyze`, {
         method: 'POST',
@@ -443,6 +451,7 @@ export default function App() {
         urgency: getBackendUrgency(cashUrgency),
         quality,
         shared_transport: sharedTransport,
+        cash_needed_today: Number(cashNeededToday) || 0,
       };
 
       const res = await fetch(`${API_BASE}/api/auction/bid`, {
@@ -479,6 +488,7 @@ export default function App() {
           urgency: getBackendUrgency(cashUrgency),
           quality,
           shared_transport: sharedTransport,
+          cash_needed_today: Number(cashNeededToday) || 0,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -509,6 +519,7 @@ export default function App() {
           urgency: getBackendUrgency(cashUrgency),
           quality,
           shared_transport: sharedTransport,
+          cash_needed_today: Number(cashNeededToday) || 0,
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -615,7 +626,7 @@ export default function App() {
   const winnerTotalDeductions = useMemo(() => {
     if (!analysis?.winner) return 0;
     const w = analysis.winner;
-    return (w.transport_cost || 0) + (w.commission_cost || 0) + (w.spoilage_loss || 0) + (w.holding_cost || 0);
+    return (w.transport_cost || 0) + (w.commission_cost || 0) + (w.spoilage_loss || 0) + (w.holding_cost || 0) + (w.glut_risk_loss || 0);
   }, [analysis]);
 
   if (checkingAuth) {
@@ -710,6 +721,16 @@ export default function App() {
                 <span className="hidden sm:inline">{t.installAppBtn}</span>
               </button>
             )}
+
+            {/* Mandi Slip Audit Button */}
+            <button
+              type="button"
+              onClick={() => setSlipDrawerOpen(true)}
+              className="bg-stone-100 hover:bg-stone-200/80 text-stone-700 text-xs font-semibold px-2.5 py-2 rounded-xl border border-stone-200 flex items-center space-x-1.5 transition"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-[#14532d]" />
+              <span className="hidden sm:inline">{t.slipAuditBtn}</span>
+            </button>
 
             {/* WB Schemes Button */}
             <button
@@ -966,6 +987,27 @@ export default function App() {
                   </button>
                 ))}
               </div>
+              <div className="pt-1">
+                <label className="block text-[10px] font-bold text-stone-500 mb-1">
+                  {t.cashNeededLabel}
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={cashNeededToday}
+                  onChange={(e) => setCashNeededToday(e.target.value)}
+                  onBlur={(e) => runAnalysis(crop, quantity, location, storage, cashUrgency, quality, sharedTransport, e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      runAnalysis(crop, quantity, location, storage, cashUrgency, quality, sharedTransport, e.currentTarget.value);
+                    }
+                  }}
+                  placeholder={t.cashNeededPlaceholder}
+                  className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs font-mono font-bold text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#14532d]"
+                />
+              </div>
             </div>
 
             {/* Crop Quality Grade */}
@@ -1049,6 +1091,9 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* ARRIVAL-GLUT EARLY WARNING */}
+            <GlutWarning alerts={analysis.arrival_glut_alerts} t={t} />
 
             {/* 3-CHIP WHY THIS WINS STRIP */}
             <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3 text-xs">
@@ -1151,7 +1196,8 @@ export default function App() {
                           (analysis.highest_raw_option?.transport_cost || 0) +
                           (analysis.highest_raw_option?.commission_cost || 0) +
                           (analysis.highest_raw_option?.spoilage_loss || 0) +
-                          (analysis.highest_raw_option?.holding_cost || 0)
+                          (analysis.highest_raw_option?.holding_cost || 0) +
+                          (analysis.highest_raw_option?.glut_risk_loss || 0)
                         )}
                       </span>
                     </div>
@@ -1193,6 +1239,24 @@ export default function App() {
                 </div>
               </div>
             </div>
+
+            {/* SHARED-TRUCK POOL MATCHER */}
+            <PoolCard
+              apiBase={API_BASE}
+              authToken={authToken}
+              winner={analysis.winner}
+              location={location}
+              crop={crop}
+              quantity={quantity}
+              farmerName={farmer?.name}
+              sharedTransport={sharedTransport}
+              onApplySharedRate={() => {
+                setSharedTransport(true);
+                runAnalysis(crop, quantity, location, storage, cashUrgency, quality, true, cashNeededToday);
+              }}
+              formatRupee={formatRupee}
+              t={t}
+            />
 
             {/* NEURAL AUDIO ADVISORY STRIP */}
             <div className="mt-6 pt-5 border-t border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1307,6 +1371,14 @@ export default function App() {
                       </span>
                     </div>
                   )}
+                  {(analysis.winner?.glut_risk_loss || 0) > 0 && (
+                    <div className="flex justify-between items-center text-amber-800 gap-3">
+                      <span>{t.glutRiskLabel}:</span>
+                      <span className="font-mono tabular-nums text-rose-600 font-semibold shrink-0">
+                        -{formatRupee(analysis.winner?.glut_risk_loss)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 pt-1 flex justify-between items-baseline">
@@ -1338,6 +1410,14 @@ export default function App() {
                     {quantity} {t.qtlUnit} = {quantity * 100} kg = {Math.round((quantity * 100) / 50)} {t.weightCheckBags}
                   </div>
                   <div className="text-stone-500 text-[10px] leading-snug">{t.weightCheckReminder}</div>
+                  <button
+                    type="button"
+                    onClick={() => setSlipDrawerOpen(true)}
+                    className="mt-2 w-full bg-white hover:bg-emerald-50 text-[#14532d] border border-emerald-300 font-bold py-1.5 px-3 rounded-lg text-[11px] transition flex items-center justify-center space-x-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{t.slipAuditCtaBtn}</span>
+                  </button>
                 </div>
               </div>
 
@@ -1434,6 +1514,15 @@ export default function App() {
           </div>
         )}
 
+        {/* CASH-NEED SPLIT-LOT SELL PLAN */}
+        {analysis?.split_plan && (
+          <SplitPlanCard
+            splitPlan={analysis.split_plan}
+            formatRupee={formatRupee}
+            t={t}
+          />
+        )}
+
         {/* INTERACTIVE WEST BENGAL ROUTE MAP */}
         {analysis && (
           <div id="sec-map" className="scroll-mt-28 sm:scroll-mt-20">
@@ -1511,7 +1600,8 @@ export default function App() {
                   (opt.transport_cost || 0) +
                   (opt.commission_cost || 0) +
                   (opt.spoilage_loss || 0) +
-                  (opt.holding_cost || 0);
+                  (opt.holding_cost || 0) +
+                  (opt.glut_risk_loss || 0);
 
                 let riskBadge = { label: t.riskLow, color: 'text-emerald-700 bg-emerald-50 border-emerald-200' };
                 if (opt.type === 'MANDI_WAIT') {
@@ -1572,6 +1662,27 @@ export default function App() {
                                 {t.badgeQuotedTrap}
                               </span>
                             )}
+                            {opt.glut_level && opt.glut_level !== 'NORMAL' && (
+                              <span className="bg-amber-50 text-amber-900 text-[10px] font-bold px-2 py-0.5 rounded-full border border-amber-300">
+                                {t.glutLevels?.[opt.glut_level] || opt.glut_level}
+                              </span>
+                            )}
+                            {opt.trust && (
+                              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                opt.trust.label === 'TRUSTED'
+                                  ? 'bg-emerald-50 text-[#14532d] border-emerald-300'
+                                  : opt.trust.label === 'CAUTION'
+                                    ? 'bg-amber-50 text-amber-900 border-amber-300'
+                                    : 'bg-rose-50 text-rose-900 border-rose-300'
+                              }`}>
+                                {t.trustLabels?.[opt.trust.label] || opt.trust.label} ({Math.round(opt.trust.score)})
+                              </span>
+                            )}
+                            {opt.type === 'REVERSE_AUCTION' && opt.below_floor && (
+                              <span className="bg-rose-100 text-rose-800 text-[10px] font-bold px-2 py-0.5 rounded-full border border-rose-300">
+                                {t.belowFloorBadge} {formatRupee(opt.floor_gap_per_qtl)}/{t.qtlUnit}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center space-x-3 mt-1 text-xs text-stone-500">
                             <span className="flex items-center">
@@ -1629,7 +1740,10 @@ export default function App() {
                                   setNegotiatingBidId(null);
                                 } else {
                                   setNegotiatingBidId(opt.bid_id);
-                                  setNegotiatePrice(String(Math.round(opt.listed_price * 1.03)));
+                                  const prefill = opt.below_floor && analysis.farm_gate_floor_price
+                                    ? Math.round(analysis.farm_gate_floor_price)
+                                    : Math.round(opt.listed_price * 1.03);
+                                  setNegotiatePrice(String(prefill));
                                 }
                               }}
                               className="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs sm:text-[11px] font-bold px-2.5 py-2 sm:py-1.5 rounded-lg transition flex items-center justify-center space-x-1 whitespace-nowrap"
@@ -1776,6 +1890,9 @@ export default function App() {
             <span>— {t.footerTagline}</span>
           </div>
           <div className="flex items-center space-x-4">
+            <button onClick={() => setSlipDrawerOpen(true)} className="text-stone-700 font-semibold hover:underline">
+              {t.slipAuditBtn}
+            </button>
             <button onClick={() => setSchemesDrawerOpen(true)} className="text-stone-700 font-semibold hover:underline">
               {t.schemesBtn}
             </button>
@@ -2021,6 +2138,19 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* MANDI SLIP AUDIT DRAWER */}
+      <SlipAuditDrawer
+        open={slipDrawerOpen}
+        onClose={() => setSlipDrawerOpen(false)}
+        apiBase={API_BASE}
+        authToken={authToken}
+        defaultMandi={winnerPlace}
+        defaultRate={analysis?.winner?.listed_price}
+        crop={crop}
+        formatRupee={formatRupee}
+        t={t}
+      />
 
       {/* WB FARMER SCHEMES DRAWER */}
       {schemesDrawerOpen && (

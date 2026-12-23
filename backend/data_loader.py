@@ -254,7 +254,7 @@ def parse_single_csv(csv_path: str):
 
                         if current_market not in market_records:
                             market_records[current_market] = []
-                        market_records[current_market].append((parsed_d, p))
+                        market_records[current_market].append((parsed_d, p, arr))
                 except ValueError:
                     pass
     else:
@@ -310,7 +310,7 @@ def parse_single_csv(csv_path: str):
 
                         if current_market not in market_records:
                             market_records[current_market] = []
-                        market_records[current_market].append((parsed_d, p))
+                        market_records[current_market].append((parsed_d, p, arr))
                 except ValueError:
                     pass
 
@@ -333,6 +333,10 @@ def parse_single_csv(csv_path: str):
             continue
         recs_sorted = sorted(recs, key=lambda x: (x[0] is None, x[0] or datetime.min.date()))
         p_list = [r[1] for r in recs_sorted]
+        a_list = [r[2] for r in recs_sorted]
+        latest_arrival_t = float(a_list[-1])
+        avg_arrival_t = (sum(a_list[:-1]) / len(a_list[:-1])) if len(a_list) >= 2 else latest_arrival_t
+        glut_ratio = round(latest_arrival_t / max(avg_arrival_t, 0.01), 2) if len(a_list) >= 3 else 1.0
         if len(p_list) > 1:
             mean_val = sum(p_list) / len(p_list)
             std_val = statistics.stdev(p_list)
@@ -355,6 +359,9 @@ def parse_single_csv(csv_path: str):
             "volatility": vol,
             "momentum_pct": mom,
             "records": len(p_list),
+            "latest_arrival_t": round(latest_arrival_t, 2),
+            "avg_arrival_t": round(avg_arrival_t, 2),
+            "glut_ratio": glut_ratio,
         }
 
     # Data hygiene: exclude sparse (<3 rows) & extreme outlier markets (>1.45x or <0.50x state median)

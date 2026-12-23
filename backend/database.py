@@ -174,6 +174,37 @@ def init_db():
         )
     """)
 
+    conn.execute(f"""
+        CREATE TABLE IF NOT EXISTS slip_audits (
+            id {id_pk},
+            farmer_id INTEGER,
+            mandi_name TEXT NOT NULL,
+            crop TEXT NOT NULL,
+            gross_value REAL NOT NULL,
+            total_leakage REAL NOT NULL,
+            leakage_pct REAL NOT NULL,
+            dharta_kg REAL DEFAULT 0,
+            verdict TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+
+    conn.execute(f"""
+        CREATE TABLE IF NOT EXISTS pool_intents (
+            id {id_pk},
+            farmer_id INTEGER,
+            contact_name TEXT NOT NULL,
+            cluster TEXT NOT NULL,
+            mandi_name TEXT NOT NULL,
+            crop TEXT NOT NULL,
+            quantity REAL NOT NULL,
+            road_km REAL NOT NULL,
+            dispatch_date TEXT NOT NULL,
+            is_demo INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+
     count_row = conn.fetchone_dict("SELECT COUNT(*) AS cnt FROM buyer_bids")
     if (count_row or {}).get("cnt", 0) == 0:
         now = _now_iso()
@@ -531,3 +562,140 @@ def delete_alert(alert_id: int) -> bool:
     conn.commit()
     conn.close()
     return True
+
+
+# --- Slip Audits & Community Mandi Trust ---
+
+def create_slip_audit(
+    farmer_id: Optional[int],
+    mandi_name: str,
+    crop: str,
+    gross_value: float,
+    total_leakage: float,
+    leakage_pct: float,
+    dharta_kg: float,
+    verdict: str,
+) -> dict:
+    now = _now_iso()
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO slip_audits (farmer_id, mandi_name, crop, gross_value, total_leakage, leakage_pct, dharta_kg, verdict, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            farmer_id,
+            mandi_name,
+            crop,
+            float(gross_value),
+            float(total_leakage),
+            float(leakage_pct),
+            float(dharta_kg),
+            verdict,
+            now,
+        ),
+    )
+    conn.commit()
+    row = conn.fetchone_dict(
+        "SELECT * FROM slip_audits WHERE mandi_name = ? AND created_at = ? ORDER BY id DESC LIMIT 1",
+        (mandi_name, now),
+    )
+    conn.close()
+    return row
+
+
+def mandi_trust_stats(mandi_name: Optional[str] = None) -> list[dict]:
+    conn = get_conn()
+    if mandi_name:
+        rows = conn.fetchall_dict(
+            """
+            SELECT
+                mandi_name,
+                COUNT(*) AS count,
+                AVG(leakage_pct) AS avg_leakage_pct,
+                AVG(CASE WHEN dharta_kg > 0 THEN 1.0 ELSE 0.0 END) AS dharta_incidence
+            FROM slip_audits
+            WHERE LOWER(mandi_name) = LOWER(?)
+            GROUP BY mandi_name
+            """,
+            (mandi_name,),
+        )
+    else:
+        rows = conn.fetchall_dict(
+            """
+            SELECT
+                mandi_name,
+                COUNT(*) AS count,
+                AVG(leakage_pct) AS avg_leakage_pct,
+                AVG(CASE WHEN dharta_kg > 0 THEN 1.0 ELSE 0.0 END) AS dharta_incidence
+            FROM slip_audits
+            GROUP BY mandi_name
+            ORDER BY count DESC
+            """
+        )
+    conn.close()
+    return [
+        {
+            "mandi_name": r["mandi_name"],
+            "count": int(r["count"]),
+            "avg_leakage_pct": round(float(r["avg_leakage_pct"] or 0.0), 4),
+            "dharta_incidence": round(float(r["dharta_incidence"] or 0.0), 4),
+        }
+        for r in rows
+    ]
+
+
+# --- Shared-Truck Pool Intents ---
+
+def create_pool_intent(
+    farmer_id: Optional[int],
+    contact_name: str,
+    cluster: str,
+    mandi_name: str,
+    crop: str,
+    quantity: float,
+    road_km: float,
+    dispatch_date: str,
+    is_demo: int = 0,
+) -> dict:
+    now = _now_iso()
+    conn = get_conn()
+    conn.execute(
+        """
+        INSERT INTO pool_intents (farmer_id, contact_name, cluster, mandi_name, crop, quantity, road_km, dispatch_date, is_demo, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            farmer_id,
+            contact_name,
+            cluster,
+            mandi_name,
+            crop,
+            float(quantity),
+            float(road_km),
+            dispatch_date,
+            int(is_demo),
+            now,
+        ),
+    )
+    conn.commit()
+    row = conn.fetchone_dict(
+        "SELECT * FROM pool_intents WHERE cluster = ? AND mandi_name = ? AND dispatch_date = ? AND created_at = ? ORDER BY id DESC LIMIT 1",
+        (cluster, mandi_name, dispatch_date, now),
+    )
+    conn.close()
+    return row
+
+
+def list_pool_intents(cluster: str, mandi_name: str, dispatch_date: str) -> list[dict]:
+    conn = get_conn()
+    rows = conn.fetchall_dict(
+        """
+        SELECT * FROM pool_intents
+        WHERE cluster = ? AND mandi_name = ? AND dispatch_date = ?
+        ORDER BY id ASC
+        """,
+        (cluster, mandi_name, dispatch_date),
+    )
+    conn.close()
+    return rows

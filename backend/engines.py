@@ -397,7 +397,105 @@ def _base_option_name(opt_name: str) -> str:
     )
 
 
-def run_full_analysis(crop: str, quantity: float, location: str, storage: str, urgency: str, buyer_bids: list, quality: str = "FAQ", shared_transport: bool = False):
+def estimate_trip_freight(road_km: float, quantity: float) -> float:
+    if road_km <= 0:
+        return 0.0
+    rate_per_km = 22.0 if quantity <= 15 else (28.0 if quantity <= 45 else 36.0)
+    return 450.0 + (road_km * 2.0 * rate_per_km) + (200.0 if road_km > 35 else 0.0)
+
+
+def _glut_info(ratio: float) -> tuple[str, float]:
+    level = "HIGH" if ratio >= 1.5 else ("MODERATE" if ratio >= 1.25 else "NORMAL")
+    dip_pct = min(0.08, max(0.0, (ratio - 1.15) * 0.10))
+    return level, dip_pct
+
+
+def build_split_plan(options: list, quantity: float, cash_needed: float) -> dict:
+    qty = max(float(quantity), 1.0)
+    cash = max(float(cash_needed or 0.0), 0.0)
+
+    def _trip_fixed(opt: dict) -> float:
+        return max(0.0, float(opt.get("transport_cost", 0.0)) - 30.0 * qty)
+
+    def _var_per_qtl(opt: dict) -> float:
+        return (float(opt["net_realization"]) + _trip_fixed(opt)) / qty
+
+    def _net_for(opt: dict, q: float) -> float:
+        if q <= 0:
+            return 0.0
+        return (_var_per_qtl(opt) * q) - _trip_fixed(opt)
+
+    today_opts = [o for o in options if o.get("type") in ("MANDI_NOW", "REVERSE_AUCTION")]
+    wait_opts = [o for o in options if o.get("type") == "MANDI_WAIT"]
+    best_today = max(today_opts, key=_var_per_qtl) if today_opts else options[0]
+    best_wait = max(wait_opts, key=_var_per_qtl) if wait_opts else options[0]
+
+    all_today = _net_for(best_today, qty)
+    hold_cost_per_qtl = round(
+        (float(best_wait.get("spoilage_loss", 0.0)) + float(best_wait.get("holding_cost", 0.0))) / qty,
+        0,
+    )
+
+    def _result(mode, reason, q_today=qty, today_net=all_today, hold_block=None, total_exp=all_today, extra=0.0, shortfall=0.0):
+        return {
+            "mode": mode,
+            "reason": reason,
+            "cash_needed": round(cash, 0),
+            "today": {
+                "option_name": best_today["option_name"],
+                "type": best_today["type"],
+                "qty": round(q_today, 1),
+                "net_cash": round(today_net, 0),
+            },
+            "hold": hold_block,
+            "total_expected": round(total_exp, 0),
+            "all_today_net": round(all_today, 0),
+            "extra_vs_all_today": round(extra, 0),
+            "cash_shortfall": round(shortfall, 0),
+            "hold_cost_per_qtl": hold_cost_per_qtl,
+        }
+
+    if cash <= 0:
+        return _result("NO_CASH_CONSTRAINT", "no_cash_constraint")
+
+    if _var_per_qtl(best_wait) <= _var_per_qtl(best_today):
+        return _result("SELL_ALL_TODAY", "waiting_not_profitable")
+
+    var_today = max(_var_per_qtl(best_today), 1.0)
+    raw_q_today = (cash + _trip_fixed(best_today)) / var_today
+    q_today = min(qty, max(0.0, math.ceil(raw_q_today * 2.0) / 2.0))
+
+    if q_today >= qty:
+        return _result(
+            "SELL_ALL_TODAY",
+            "cash_need_exceeds_lot",
+            shortfall=max(0.0, cash - all_today),
+        )
+
+    q_hold = round(qty - q_today, 1)
+    today_net = _net_for(best_today, q_today)
+    hold_net = _net_for(best_wait, q_hold)
+    total = today_net + hold_net
+
+    if total <= all_today:
+        return _result("SELL_ALL_TODAY", "split_not_profitable")
+
+    return _result(
+        "SPLIT",
+        "optimal_split",
+        q_today=q_today,
+        today_net=today_net,
+        hold_block={
+            "option_name": best_wait["option_name"],
+            "qty": q_hold,
+            "expected_net": round(hold_net, 0),
+        },
+        total_exp=total,
+        extra=total - all_today,
+    )
+
+
+def run_full_analysis(crop: str, quantity: float, location: str, storage: str, urgency: str, buyer_bids: list, quality: str = "FAQ", shared_transport: bool = False, cash_needed_today: float = 0.0):
     farmer_coords = FARMER_LOCATIONS.get(location, list(FARMER_LOCATIONS.values())[0])
     crop_info = CROP_PROFILES.get(crop, CROP_PROFILES["Tomato"])
     lambda_val = compute_lambda(urgency, storage)
@@ -426,6 +524,9 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
                 "price": round(m_data["latest_price"], 0),
                 "volatility": m_data["volatility"],
                 "momentum_pct": m_data.get("momentum_pct", 0.0),
+                "glut_ratio": m_data.get("glut_ratio", 1.0),
+                "latest_arrival_t": m_data.get("latest_arrival_t"),
+                "avg_arrival_t": m_data.get("avg_arrival_t"),
             })
         # Select 4 nearest real APMC mandis + 1 highest-paying benchmark mandi (for Headline Price Trap check)
         nearest_sorted = sorted(all_real, key=lambda x: x["distance_km"])
@@ -449,23 +550,38 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
                 "price": DEFAULT_CROP_PRICES.get(crop, DEFAULT_CROP_PRICES["Tomato"])[m_name],
                 "volatility": 0.14 if "Koley" in m_name else 0.06,
                 "momentum_pct": 0.0,
+                "glut_ratio": 1.0,
+                "latest_arrival_t": None,
+                "avg_arrival_t": None,
             })
 
     options = []
     forecast_series = {}
     mandi_locations = []
+    arrival_glut_alerts = []
 
     for m in mandi_list:
         mandi_name = m["name"]
         dist_km = m["distance_km"]
         road_km = round(dist_km * 1.32, 1)
+        glut_ratio = float(m.get("glut_ratio", 1.0))
+        glut_level, dip_pct = _glut_info(glut_ratio)
+        if glut_level != "NORMAL":
+            arrival_glut_alerts.append({
+                "mandi": mandi_name,
+                "glut_ratio": glut_ratio,
+                "glut_level": glut_level,
+                "latest_arrival_t": m.get("latest_arrival_t"),
+                "avg_arrival_t": m.get("avg_arrival_t"),
+                "expected_dip_pct": round(dip_pct * 100.0, 1),
+            })
+
         current_price = round(m["price"] * q_adj["price_mult"], 0)
         f_curve = forecaster.predict_5_days(current_price, mandi_name, m.get("momentum_pct", 0.0))
         forecast_series[mandi_name] = [{"day": "Today", "price": current_price}] + f_curve
 
         # Realistic West Bengal truck slab + optional 40% shared-transport pooling
-        rate_per_km = 22.0 if quantity <= 15 else (28.0 if quantity <= 45 else 36.0)
-        base_freight = (450.0 + (road_km * 2.0 * rate_per_km) + (200.0 if road_km > 35 else 0.0)) if road_km > 0 else 0.0
+        base_freight = estimate_trip_freight(road_km, quantity)
         if shared_transport:
             base_freight *= 0.60
         transport_now = round(base_freight + (quantity * 30.0), 0)
@@ -476,8 +592,9 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         spoil_pct_now = min(0.35, (road_km * crop_info["transit_sensitivity"]) * (0.3 if storage == "Cold Storage" else 1.0) * q_adj["spoilage_mult"])
         spoil_now = round(rev_now * spoil_pct_now, 0)
         holding_now = 0.0
+        glut_loss = round(rev_now * dip_pct, 0)
         risk_now = round(rev_now * m["volatility"] * 0.45, 0)
-        nr_now = round(rev_now - transport_now - comm_now - spoil_now - holding_now, 0)
+        nr_now = round(rev_now - transport_now - comm_now - spoil_now - holding_now - glut_loss, 0)
         score_now = round(nr_now - (lambda_val * risk_now), 0)
 
         mandi_locations.append({
@@ -488,6 +605,8 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "listed_price": current_price,
             "transport_cost": transport_now,
             "net_realization": nr_now,
+            "glut_level": glut_level,
+            "glut_ratio": glut_ratio,
         })
 
         options.append({
@@ -503,6 +622,9 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "commission_cost": comm_now,
             "spoilage_loss": spoil_now,
             "holding_cost": holding_now,
+            "glut_risk_loss": glut_loss,
+            "glut_level": glut_level,
+            "glut_ratio": glut_ratio,
             "uncertainty_risk": risk_now,
             "net_realization": nr_now,
             "risk_adjusted_score": score_now
@@ -533,6 +655,9 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "commission_cost": comm_wait,
             "spoilage_loss": spoil_wait,
             "holding_cost": holding_wait,
+            "glut_risk_loss": 0.0,
+            "glut_level": glut_level,
+            "glut_ratio": glut_ratio,
             "uncertainty_risk": risk_wait,
             "net_realization": nr_wait,
             "risk_adjusted_score": score_wait
@@ -574,6 +699,7 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
             "commission_cost": comm_bid,
             "spoilage_loss": spoil_bid,
             "holding_cost": holding_bid,
+            "glut_risk_loss": 0.0,
             "uncertainty_risk": risk_bid,
             "net_realization": nr_bid,
             "risk_adjusted_score": score_bid
@@ -592,6 +718,14 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
     best_mandi_nr = max((o["net_realization"] for o in options if o["type"] in ("MANDI_NOW", "MANDI_WAIT")), default=0.0)
     fg_spoil_rate = 0.005 * q_adj["spoilage_mult"]
     farm_gate_floor_price = math.ceil(best_mandi_nr / max(quantity * (1.0 - fg_spoil_rate), 1.0))
+
+    for opt in options:
+        if opt.get("type") == "REVERSE_AUCTION":
+            opt["below_floor"] = opt["listed_price"] < farm_gate_floor_price
+            opt["floor_gap_per_qtl"] = max(0, round(farm_gate_floor_price - opt["listed_price"], 0))
+
+    arrival_glut_alerts.sort(key=lambda x: x["glut_ratio"], reverse=True)
+    split_plan = build_split_plan(options, quantity, cash_needed_today)
 
     msp_benchmark = None
     if crop == "Paddy":
@@ -696,6 +830,8 @@ def run_full_analysis(crop: str, quantity: float, location: str, storage: str, u
         "weather": weather,
         "msp_benchmark": msp_benchmark,
         "cold_storage_advisory": cold_storage_advisory,
+        "arrival_glut_alerts": arrival_glut_alerts,
+        "split_plan": split_plan,
         "ranked_options": options,
         "forecast_series": forecast_series,
         "rag_explanations": explanations,
