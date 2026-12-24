@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
-import { X, ShieldCheck, AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, ShieldCheck, AlertTriangle, CheckCircle2, Loader2, Camera, Upload, FileText, RotateCcw } from 'lucide-react';
+import { scanMandiSlip, generateSampleSlipDataUrl } from '../utils/slipOcr.js';
 
 export default function SlipAuditDrawer({
   open,
@@ -25,6 +26,20 @@ export default function SlipAuditDrawer({
   const [auditResult, setAuditResult] = useState(null);
   const [trustList, setTrustList] = useState([]);
   const [error, setError] = useState(null);
+
+  // Camera OCR state
+  const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [previewUrl, setPreviewUrl] = useState(null);
+  const [ocrFields, setOcrFields] = useState([]);
+  const [ocrRawText, setOcrRawText] = useState('');
+  const [showRawOcr, setShowRawOcr] = useState(false);
+  const [ocrError, setOcrError] = useState(null);
+  const [ocrConfidence, setOcrConfidence] = useState(null);
+
+  const cameraInputRef = useRef(null);
+  const uploadInputRef = useRef(null);
+  const previewObjectUrlRef = useRef(null);
 
   useEffect(() => {
     if (defaultMandi) setMandiName(defaultMandi);
@@ -52,7 +67,101 @@ export default function SlipAuditDrawer({
     }
   }, [open]);
 
+  useEffect(() => {
+    return () => {
+      if (previewObjectUrlRef.current) {
+        URL.revokeObjectURL(previewObjectUrlRef.current);
+      }
+    };
+  }, []);
+
   if (!open) return null;
+
+  const clearScan = () => {
+    if (previewObjectUrlRef.current) {
+      URL.revokeObjectURL(previewObjectUrlRef.current);
+      previewObjectUrlRef.current = null;
+    }
+    setPreviewUrl(null);
+    setOcrFields([]);
+    setOcrRawText('');
+    setShowRawOcr(false);
+    setOcrError(null);
+    setOcrConfidence(null);
+    setScanProgress(0);
+  };
+
+  const runOcrScan = async (imageSource, isBlob = false) => {
+    setOcrError(null);
+    setScanning(true);
+    setScanProgress(5);
+    setOcrFields([]);
+    setOcrRawText('');
+    setOcrConfidence(null);
+
+    if (previewObjectUrlRef.current) {
+      URL.revokeObjectURL(previewObjectUrlRef.current);
+      previewObjectUrlRef.current = null;
+    }
+    if (isBlob && imageSource instanceof Blob) {
+      const objUrl = URL.createObjectURL(imageSource);
+      previewObjectUrlRef.current = objUrl;
+      setPreviewUrl(objUrl);
+    } else if (typeof imageSource === 'string') {
+      setPreviewUrl(imageSource);
+    }
+
+    try {
+      const res = await scanMandiSlip(imageSource, (pct) => setScanProgress(pct));
+      const f = res.fields || {};
+      const matched = res.matchedKeys || [];
+
+      if (f.mandi_name !== undefined) setMandiName(String(f.mandi_name));
+      if (f.gross_weight_kg !== undefined) setGrossKg(String(f.gross_weight_kg));
+      if (f.tare_weight_kg !== undefined) setTareKg(String(f.tare_weight_kg));
+      if (f.dharta_kg !== undefined) setDhartaKg(String(f.dharta_kg));
+      if (f.rate_per_qtl !== undefined) setRatePerQtl(String(f.rate_per_qtl));
+      if (f.commission_charged !== undefined) setCommission(String(f.commission_charged));
+      if (f.hamali_charged !== undefined) setHamali(String(f.hamali_charged));
+      if (f.other_deductions !== undefined) setOtherDed(String(f.other_deductions));
+      if (f.amount_paid !== undefined) setAmountPaid(String(f.amount_paid));
+
+      setOcrFields(matched);
+      setOcrRawText(res.rawText || '');
+      setOcrConfidence(res.confidence ?? null);
+    } catch {
+      setOcrError(t.ocrError);
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleFileSelected = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    runOcrScan(file, true);
+  };
+
+  const handleSampleSlip = () => {
+    const dataUrl = generateSampleSlipDataUrl();
+    runOcrScan(dataUrl, false);
+  };
+
+  const unmarkOcrField = (key) => {
+    if (ocrFields.includes(key)) {
+      setOcrFields((prev) => prev.filter((k) => k !== key));
+    }
+  };
+
+  const renderOcrBadge = (key) => {
+    if (!ocrFields.includes(key)) return null;
+    return (
+      <span className="ml-1.5 inline-block bg-emerald-100 text-[#14532d] border border-emerald-300 text-[9px] font-extrabold px-1.5 py-0.2 rounded-full uppercase">
+        {t.ocrBadge}
+      </span>
+    );
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -124,99 +233,281 @@ export default function SlipAuditDrawer({
         </div>
 
         <div className="p-5 space-y-5 flex-1">
+          {/* CAMERA OCR SCANNER CARD */}
+          <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200 space-y-3 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h4 className="font-bold text-stone-900 flex items-center space-x-1.5">
+                  <Camera className="w-4 h-4 text-[#14532d]" />
+                  <span>{t.ocrCardTitle}</span>
+                </h4>
+                <p className="text-[11px] text-stone-500 mt-0.5">{t.ocrCardSub}</p>
+              </div>
+              {previewUrl && !scanning && (
+                <button
+                  type="button"
+                  onClick={clearScan}
+                  className="text-[11px] font-semibold text-stone-600 hover:text-stone-900 flex items-center space-x-1 bg-white px-2 py-1 rounded-lg border border-stone-200 flex-shrink-0"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>{t.ocrClearBtn}</span>
+                </button>
+              )}
+            </div>
+
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileSelected}
+              className="hidden"
+            />
+            <input
+              ref={uploadInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileSelected}
+              className="hidden"
+            />
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={() => cameraInputRef.current?.click()}
+                className="bg-[#14532d] hover:bg-[#166534] text-white font-bold py-2 px-2 rounded-xl transition flex items-center justify-center space-x-1 disabled:opacity-50 text-[11px]"
+              >
+                <Camera className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="truncate">{t.ocrTakePhotoBtn}</span>
+              </button>
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={() => uploadInputRef.current?.click()}
+                className="bg-white hover:bg-stone-100 text-stone-800 border border-stone-300 font-bold py-2 px-2 rounded-xl transition flex items-center justify-center space-x-1 disabled:opacity-50 text-[11px]"
+              >
+                <Upload className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="truncate">{t.ocrUploadBtn}</span>
+              </button>
+              <button
+                type="button"
+                disabled={scanning}
+                onClick={handleSampleSlip}
+                className="bg-emerald-50 hover:bg-emerald-100 text-[#14532d] border border-emerald-300 font-bold py-2 px-2 rounded-xl transition flex items-center justify-center space-x-1 disabled:opacity-50 text-[11px]"
+              >
+                <FileText className="w-3.5 h-3.5 flex-shrink-0" />
+                <span className="truncate">{t.ocrSampleBtn}</span>
+              </button>
+            </div>
+
+            {previewUrl && (
+              <div className="flex items-center space-x-3 bg-white p-2 rounded-xl border border-stone-200">
+                <img
+                  src={previewUrl}
+                  alt={t.ocrCardTitle}
+                  className="w-14 h-14 object-cover rounded-lg border border-stone-200 flex-shrink-0"
+                />
+                <div className="flex-1 min-w-0 space-y-1">
+                  {scanning ? (
+                    <>
+                      <div className="flex items-center justify-between text-[11px] font-semibold text-[#14532d]">
+                        <span className="flex items-center space-x-1">
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>{t.ocrScanning}</span>
+                        </span>
+                        <span className="font-mono">{scanProgress}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-stone-200 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-[#14532d] transition-all duration-200"
+                          style={{ width: `${scanProgress}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : ocrFields.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-bold text-[#14532d]">
+                        {ocrFields.length} {t.ocrFilledBanner}
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-stone-500">
+                        {ocrConfidence !== null && (
+                          <span className="font-mono">{t.ocrConfidenceLabel}: {ocrConfidence}%</span>
+                        )}
+                        {ocrRawText && (
+                          <button
+                            type="button"
+                            onClick={() => setShowRawOcr((v) => !v)}
+                            className="text-[#14532d] font-semibold hover:underline"
+                          >
+                            {t.ocrRawToggle}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : !ocrError ? (
+                    <div className="text-[11px] text-amber-800 font-semibold">{t.ocrNoFieldsWarn}</div>
+                  ) : null}
+                </div>
+              </div>
+            )}
+
+            {ocrError && <p className="text-rose-600 font-semibold text-[11px]">{ocrError}</p>}
+
+            {showRawOcr && ocrRawText && (
+              <pre className="bg-white border border-stone-200 rounded-xl p-2.5 text-[10px] font-mono text-stone-700 whitespace-pre-wrap max-h-32 overflow-y-auto">
+                {ocrRawText}
+              </pre>
+            )}
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-3 text-xs">
             <div>
-              <label className="block font-bold text-stone-700 mb-1">{t.slipMandiLabel}</label>
+              <label className="block font-bold text-stone-700 mb-1">
+                {t.slipMandiLabel}
+                {renderOcrBadge('mandi_name')}
+              </label>
               <input
                 type="text"
                 required
                 value={mandiName}
-                onChange={(e) => setMandiName(e.target.value)}
+                onChange={(e) => {
+                  setMandiName(e.target.value);
+                  unmarkOcrField('mandi_name');
+                }}
                 className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-semibold text-stone-900"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipGrossKgLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipGrossKgLabel}
+                  {renderOcrBadge('gross_weight_kg')}
+                </label>
                 <input
                   type="number"
                   required
                   min="1"
                   value={grossKg}
-                  onChange={(e) => setGrossKg(e.target.value)}
+                  onChange={(e) => {
+                    setGrossKg(e.target.value);
+                    unmarkOcrField('gross_weight_kg');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipTareKgLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipTareKgLabel}
+                  {renderOcrBadge('tare_weight_kg')}
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={tareKg}
-                  onChange={(e) => setTareKg(e.target.value)}
+                  onChange={(e) => {
+                    setTareKg(e.target.value);
+                    unmarkOcrField('tare_weight_kg');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipDhartaKgLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipDhartaKgLabel}
+                  {renderOcrBadge('dharta_kg')}
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={dhartaKg}
-                  onChange={(e) => setDhartaKg(e.target.value)}
+                  onChange={(e) => {
+                    setDhartaKg(e.target.value);
+                    unmarkOcrField('dharta_kg');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipRateLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipRateLabel}
+                  {renderOcrBadge('rate_per_qtl')}
+                </label>
                 <input
                   type="number"
                   required
                   min="1"
                   value={ratePerQtl}
-                  onChange={(e) => setRatePerQtl(e.target.value)}
+                  onChange={(e) => {
+                    setRatePerQtl(e.target.value);
+                    unmarkOcrField('rate_per_qtl');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipCommissionLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipCommissionLabel}
+                  {renderOcrBadge('commission_charged')}
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={commission}
-                  onChange={(e) => setCommission(e.target.value)}
+                  onChange={(e) => {
+                    setCommission(e.target.value);
+                    unmarkOcrField('commission_charged');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipHamaliLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipHamaliLabel}
+                  {renderOcrBadge('hamali_charged')}
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={hamali}
-                  onChange={(e) => setHamali(e.target.value)}
+                  onChange={(e) => {
+                    setHamali(e.target.value);
+                    unmarkOcrField('hamali_charged');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipOtherLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipOtherLabel}
+                  {renderOcrBadge('other_deductions')}
+                </label>
                 <input
                   type="number"
                   min="0"
                   value={otherDed}
-                  onChange={(e) => setOtherDed(e.target.value)}
+                  onChange={(e) => {
+                    setOtherDed(e.target.value);
+                    unmarkOcrField('other_deductions');
+                  }}
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-700 mb-1">{t.slipPaidLabel}</label>
+                <label className="block font-bold text-stone-700 mb-1">
+                  {t.slipPaidLabel}
+                  {renderOcrBadge('amount_paid')}
+                </label>
                 <input
                   type="number"
                   required
                   min="0"
                   value={amountPaid}
-                  onChange={(e) => setAmountPaid(e.target.value)}
+                  onChange={(e) => {
+                    setAmountPaid(e.target.value);
+                    unmarkOcrField('amount_paid');
+                  }}
                   placeholder="₹"
                   className="w-full bg-stone-50 border border-stone-200 rounded-xl px-3 py-2 font-mono font-bold text-stone-900"
                 />
